@@ -1,88 +1,63 @@
 import React from 'react'
-import { User, Camera, Loader2 } from 'lucide-react'
-import { Card } from '@/components/ui/card'
+import moment from 'moment'
+import { Camera, Loader2 } from 'lucide-react'
+import { Panel } from '@/components/app/bits'
+import type { Profile, ProfileCounts } from '@/types/user'
 
 interface ProfileHeaderProps {
-    userData: {
-        name: string
-        username: string
-        avatar: string
-        created_at: string
-    }
-    onAvatarChange: (e: React.ChangeEvent<HTMLInputElement>) => void
-    isUploadingAvatar?: boolean
+  profile: Profile
+  counts: ProfileCounts | null
+  isUploading: boolean
+  onPickPhoto: (file: File) => void
 }
 
-const ProfileHeader: React.FC<ProfileHeaderProps> = ({ userData, onAvatarChange, isUploadingAvatar = false }) => {
-    const formatDate = (dateString: string) => {
-        if (!dateString) return 'N/A'
-        return new Date(dateString).toLocaleDateString('en-US', {
-            month: 'long',
-            day: 'numeric',
-            year: 'numeric'
-        })
-    }
-
-    return (
-        <Card className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-            {/* Gradient Banner */}
-            <div className="h-24 sm:h-32 bg-gradient-to-r from-primary via-accent to-secondary" />
-
-            {/* Avatar & User Info */}
-            <div className="px-4 sm:px-6 pb-6">
-                <div className="flex flex-col items-center -mt-12 sm:-mt-16">
-                    {/* Avatar */}
-                    <div className="relative">
-                        <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-full border-4 border-card bg-muted flex items-center justify-center overflow-hidden">
-                            {userData.avatar ? (
-                                <img
-                                    src={userData.avatar}
-                                    alt="Avatar"
-                                    className="w-full h-full object-cover"
-                                />
-                            ) : (
-                                <User className="w-10 h-10 sm:w-14 sm:h-14 text-muted-foreground" />
-                            )}
-
-                            {/* Uploading overlay */}
-                            {isUploadingAvatar && (
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-[1px]">
-                                    <Loader2 className="w-7 h-7 sm:w-8 sm:h-8 text-white animate-spin" />
-                                </div>
-                            )}
-                        </div>
-                        <label
-                            htmlFor="avatar-upload"
-                            className={`absolute bottom-1 right-1 p-2 bg-primary text-primary-foreground rounded-full shadow-lg transition-colors ${
-                                isUploadingAvatar
-                                    ? 'opacity-60 cursor-not-allowed pointer-events-none'
-                                    : 'cursor-pointer hover:bg-accent'
-                            }`}
-                        >
-                            <Camera className="w-4 h-4" />
-                            <input
-                                id="avatar-upload"
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={onAvatarChange}
-                                disabled={isUploadingAvatar}
-                            />
-                        </label>
-                    </div>
-
-                    {/* User Details */}
-                    <h2 className="mt-4 text-xl sm:text-2xl font-bold text-foreground">
-                        {userData.name || 'Add your name'}
-                    </h2>
-                    <p className="text-sm text-muted-foreground">@{userData.username}</p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                        Member since {formatDate(userData.created_at)}
-                    </p>
-                </div>
+const ProfileHeader: React.FC<ProfileHeaderProps> = ({ profile, counts, isUploading, onPickPhoto }) => {
+  const name = profile.name || profile.username
+  return (
+    <Panel className="p-5">
+      <div className="flex items-center gap-4">
+        <label className="group relative h-20 w-20 shrink-0 cursor-pointer rounded-full focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
+          <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-primary/10 text-2xl font-extrabold text-primary">
+            {profile.avatar ? <img src={profile.avatar} alt="" className="h-full w-full object-cover" /> : name.charAt(0).toUpperCase()}
+          </span>
+          <span className="absolute -bottom-0.5 -right-0.5 flex h-8 w-8 items-center justify-center rounded-full border-2 border-card bg-primary text-primary-foreground group-hover:bg-accent">
+            {isUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
+          </span>
+          <input
+            type="file"
+            accept="image/*"
+            aria-label="Change photo"
+            disabled={isUploading}
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = '' // picking the same photo again still counts
+              if (file) onPickPhoto(file)
+            }}
+          />
+        </label>
+        <div className="min-w-0">
+          <h2 className="truncate text-xl font-extrabold tracking-tight">{name}</h2>
+          <p className="truncate text-sm text-muted-foreground">@{profile.username}</p>
+          {profile.created_at && <p className="text-xs text-muted-foreground">Member since {moment(profile.created_at).format('MMMM YYYY')}</p>}
+        </div>
+      </div>
+      {counts && (
+        <dl className="mt-5 grid grid-cols-3 divide-x divide-border border-t border-border pt-4 text-center">
+          {[
+            { label: 'Records', value: counts.records },
+            { label: 'Goals', value: counts.goals },
+            { label: 'IOUs', value: counts.ious },
+          ].map((item) => (
+            <div key={item.label}>
+              <dd className="text-lg font-extrabold">{item.value.toLocaleString()}</dd>
+              <dt className="text-xs text-muted-foreground">{item.label}</dt>
             </div>
-        </Card>
-    )
+          ))}
+        </dl>
+      )}
+    </Panel>
+  )
 }
 
 export default ProfileHeader
