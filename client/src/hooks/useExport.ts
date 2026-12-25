@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { ApiError, errorMessage } from '@/utils/apiError'
 import axiosInstance from '@/utils/axiosInstance'
 import type { ExportFormat, ExportJobStatus, StartExportParams } from '@/types/export'
 
@@ -25,7 +26,7 @@ export function useExport() {
     try {
       const { data } = await axiosInstance.post('/v1/exports', params)
       const jobId: string | undefined = data?.jobId
-      if (!jobId) throw new Error('Could not start export')
+      if (!jobId) throw new ApiError("Couldn't start the export")
 
       const deadline = Date.now() + MAX_WAIT_MS
       let job: ExportJobStatus | null = null
@@ -37,7 +38,7 @@ export function useExport() {
       }
 
       if (!job || job.status !== 'ready') {
-        throw new Error(job?.error || 'Export timed out — try a smaller range')
+        throw new ApiError(job?.error || 'The export took too long. Try a shorter period')
       }
 
       // Download the bytes and hand them to the browser.
@@ -54,11 +55,7 @@ export function useExport() {
       toast.success(`${params.format.toUpperCase()} exported`)
     } catch (err) {
       console.error('Export failed:', err)
-      const msg =
-        (err as { response?: { data?: { msg?: string } } })?.response?.data?.msg ||
-        (err as Error)?.message ||
-        'Export failed'
-      toast.error(msg)
+      toast.error(errorMessage(err, "Couldn't export your data"))
     } finally {
       busyRef.current = false
       setExporting(null)
