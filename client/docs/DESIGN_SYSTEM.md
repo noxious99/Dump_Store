@@ -550,6 +550,18 @@ Data lives in hooks (`useMonth`, `useGoals`, `useIous`, `useRecurring`, `useTran
 
 ---
 
+## Desktop Layout
+
+The phone layout comes first and stays as it is. Wide screens add to it with `lg:` and `xl:` classes.
+
+- **Navigation:** tab bar on phones, top bar from `md`, sidebar (`common-components/Sidebar.tsx`) from `xl`.
+- **Width:** every signed-in page uses `pageShell` from `components/app/styles.ts`.
+- **Hero picture:** `HeroPanel` takes an `aside`, shown from `lg`. Each screen has its own: `SpendCurve` on Expenses, `GoalJars` on Goals, `BalanceBars` on IOUs. Home draws the month as a chart. Leave it out when there is nothing to draw.
+- **Search in Expenses:** a sheet below `lg`, a field above the list from `lg` (`/` jumps to it, Esc clears it). Both use `useRecordSearch` and `SearchResults`. Show every category at once, never in a row that scrolls sideways.
+- **List and detail:** on IOUs the chosen person opens beside the list from `lg`, and in a sheet below that.
+
+---
+
 ## Behaviour Shared Across Screens
 
 - **Budget numbers** come from `budgetPace` and `billsStillDue` in `utils/budget.ts`. "Left to spend" always keeps back the repeating bills still due this month, and says how much.
