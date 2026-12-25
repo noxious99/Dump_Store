@@ -550,6 +550,16 @@ Data lives in hooks (`useMonth`, `useGoals`, `useIous`, `useRecurring`, `useTran
 
 ---
 
+## Behaviour Shared Across Screens
+
+- **Budget numbers** come from `budgetPace` and `billsStillDue` in `utils/budget.ts`. "Left to spend" always keeps back the repeating bills still due this month, and says how much.
+- **Saving money entries** goes through `useTransactions`. It gives every entry an id, so a retry saves once, and keeps the entry on the device (`utils/outbox.ts`) when there's no connection.
+- **Offline** is shown by one strip under the navbar (`common-components/SyncBar.tsx`). Screens show their last loaded numbers (`utils/readCache.ts`), not an error.
+- **Type or paste** reads text on the device (`utils/quickText.ts`). It always shows what it understood before anything is saved. New words for categories go in `CATEGORY_WORDS`.
+- `public/sw.js` keeps the app's files for offline use. Bump the name in `CACHE` if its rules change.
+
+---
+
 ## File Reference
 
 - **CSS Variables**: `client/src/index.css`
