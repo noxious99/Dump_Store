@@ -10,7 +10,16 @@ router.get("/:id", auth, goalController.getGoalByIdHandler);
 router.patch("/:id", auth, goalController.updateGoalHandler);
 router.delete("/:id", auth, goalController.deleteGoalHandler);
 
-// Tasks (nested under a goal)
+// Savings contributions
+router.post("/:id/contributions", auth, goalController.addContributionHandler);
+router.delete("/:id/contributions/:contributionId", auth, goalController.deleteContributionHandler);
+
+// One-off steps
+router.post("/:id/steps", auth, goalController.addStepHandler);
+router.patch("/:id/steps/:stepId", auth, goalController.updateStepHandler);
+router.delete("/:id/steps/:stepId", auth, goalController.deleteStepHandler);
+
+// Tasks (repeating habits, nested under a goal)
 router.post("/:id/tasks", auth, goalController.createTaskHandler);
 router.get("/:id/tasks", auth, goalController.getGoalTasksHandler);
 router.patch("/:id/tasks/:taskId", auth, goalController.updateTaskHandler);

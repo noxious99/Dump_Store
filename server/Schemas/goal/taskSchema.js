@@ -21,9 +21,10 @@ const taskSchema = new Schema({
         type: Date,
         required: true
     },
+    // Empty = keeps repeating until the goal is done (goals without a deadline)
     repeatUntil: {
         type: Date,
-        required: true
+        default: null
     },
     completedDates: {
         type: [Date],

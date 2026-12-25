@@ -12,11 +12,13 @@ const statusFromError = (error) => error.message.includes('not found') ? 404 : 4
  */
 const createGoalHandler = async (req, res) => {
     try {
-        const { title, category, targetDate } = req.body;
-        if (!title || !targetDate) {
-            return res.status(400).json({ msg: "Title and targetDate are required" });
+        const { title, kind, category, targetDate, targetAmount, startingAmount, steps } = req.body;
+        if (!title || !String(title).trim()) {
+            return res.status(400).json({ msg: "Give your goal a title" });
         }
-        const goal = await goalService.createGoal(req.user.id, { title, category, targetDate });
+        const goal = await goalService.createGoal(req.user.id, {
+            title, kind, category, targetDate, targetAmount, startingAmount, steps,
+        });
         return res.status(201).json({ goal });
     } catch (error) {
         return res.status(400).json({ msg: error.message });
@@ -52,7 +54,7 @@ const getGoalByIdHandler = async (req, res) => {
 };
 
 /**
- * @desc    Update a goal (title, category, targetDate, completion status)
+ * @desc    Update a goal (title, category, targetDate, targetAmount, completion status)
  * @route   PATCH /api/v1/goals/:id
  * @access  Private
  */
@@ -80,6 +82,84 @@ const deleteGoalHandler = async (req, res) => {
 };
 
 
+// ── Savings contributions ────────────────────────────────
+
+/**
+ * @desc    Add money to a savings goal (negative amount = take out)
+ * @route   POST /api/v1/goals/:id/contributions
+ * @access  Private
+ */
+const addContributionHandler = async (req, res) => {
+    try {
+        const { amount, note, date } = req.body;
+        const result = await goalService.addContribution(req.user.id, req.params.id, { amount, note, date });
+        return res.status(201).json(result);
+    } catch (error) {
+        return res.status(statusFromError(error)).json({ msg: error.message });
+    }
+};
+
+/**
+ * @desc    Remove a contribution
+ * @route   DELETE /api/v1/goals/:id/contributions/:contributionId
+ * @access  Private
+ */
+const deleteContributionHandler = async (req, res) => {
+    try {
+        const goal = await goalService.deleteContribution(req.user.id, req.params.id, req.params.contributionId);
+        return res.status(200).json({ goal });
+    } catch (error) {
+        return res.status(statusFromError(error)).json({ msg: error.message });
+    }
+};
+
+
+// ── Steps ────────────────────────────────────────────────
+
+/**
+ * @desc    Add a one-off step to a goal
+ * @route   POST /api/v1/goals/:id/steps
+ * @access  Private
+ */
+const addStepHandler = async (req, res) => {
+    try {
+        const goal = await goalService.addStep(req.user.id, req.params.id, req.body.title);
+        return res.status(201).json({ goal });
+    } catch (error) {
+        return res.status(statusFromError(error)).json({ msg: error.message });
+    }
+};
+
+/**
+ * @desc    Rename or tick/untick a step
+ * @route   PATCH /api/v1/goals/:id/steps/:stepId
+ * @access  Private
+ */
+const updateStepHandler = async (req, res) => {
+    try {
+        const { title, isCompleted } = req.body;
+        const goal = await goalService.updateStep(req.user.id, req.params.id, req.params.stepId, { title, isCompleted });
+        return res.status(200).json({ goal });
+    } catch (error) {
+        return res.status(statusFromError(error)).json({ msg: error.message });
+    }
+};
+
+/**
+ * @desc    Delete a step
+ * @route   DELETE /api/v1/goals/:id/steps/:stepId
+ * @access  Private
+ */
+const deleteStepHandler = async (req, res) => {
+    try {
+        const goal = await goalService.deleteStep(req.user.id, req.params.id, req.params.stepId);
+        return res.status(200).json({ goal });
+    } catch (error) {
+        return res.status(statusFromError(error)).json({ msg: error.message });
+    }
+};
+
+
 // ── Task ─────────────────────────────────────────────────
 
 /**
@@ -90,8 +170,8 @@ const deleteGoalHandler = async (req, res) => {
 const createTaskHandler = async (req, res) => {
     try {
         const { title, type, startDate, repeatUntil } = req.body;
-        if (!title || !type || !startDate || !repeatUntil) {
-            return res.status(400).json({ msg: "title, type, startDate and repeatUntil are required" });
+        if (!title || !type || !startDate) {
+            return res.status(400).json({ msg: "title, type and startDate are required" });
         }
         const task = await goalService.createTask(req.user.id, req.params.id, {
             title, type, startDate, repeatUntil,
@@ -174,6 +254,11 @@ module.exports = {
     getGoalByIdHandler,
     updateGoalHandler,
     deleteGoalHandler,
+    addContributionHandler,
+    deleteContributionHandler,
+    addStepHandler,
+    updateStepHandler,
+    deleteStepHandler,
     createTaskHandler,
     getGoalTasksHandler,
     updateTaskHandler,
