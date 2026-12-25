@@ -1,45 +1,58 @@
 import React, { useMemo, useState } from 'react'
-import { useSelector } from 'react-redux'
+import { useDispatch, useSelector } from 'react-redux'
 import moment from 'moment'
-import { Sparkles } from 'lucide-react'
+import { CalendarCheck, ChevronRight, Sparkles } from 'lucide-react'
 import LoadError from '@/components/app/LoadError'
+import { Panel } from '@/components/app/bits'
 import { smallButton } from '@/components/app/styles'
+import AffordSheet from '@/feature-component/dashboard/AffordSheet'
 import ActivityList from '@/feature-component/dashboard/ActivityList'
 import DailyPulse from '@/feature-component/dashboard/DailyPulse'
 import ExpenseSummaryCard from '@/feature-component/dashboard/ExpenseSummaryCard'
 import FeatureCarousel from '@/feature-component/dashboard/FeatureCarousel'
+import GettingStarted from '@/feature-component/dashboard/GettingStarted'
 import GoalsSummaryCard from '@/feature-component/dashboard/GoalsSummaryCard'
 import IouSummaryCard from '@/feature-component/dashboard/IouSummaryCard'
 import SmartInsights from '@/feature-component/dashboard/SmartInsights'
 import UpNext from '@/feature-component/dashboard/UpNext'
 import BudgetSheet from '@/feature-component/expense-tracker/BudgetSheet'
+import MonthReviewSheet from '@/feature-component/expense-tracker/MonthReviewSheet'
 import RecurringManager from '@/feature-component/expense-tracker/RecurringManager'
 import { selectUser } from '@/feature-component/auth/userSlice'
 import { useGoals } from '@/hooks/useGoals'
 import { useIous } from '@/hooks/useIous'
 import { useIsMobile } from '@/hooks/useIsMobile'
+import { useLastMonthSpent } from '@/hooks/useLastMonthSpent'
 import { useMonth } from '@/hooks/useMonth'
 import { useRecurring } from '@/hooks/useRecurring'
+import { openAdd } from '@/store/uiSlice'
+import type { AppDispatch } from '@/store/store'
 import { buildActivityFeed } from '@/utils/activityFeed'
-import { budgetPace, spendByDay } from '@/utils/budget'
+import { billsStillDue, budgetPace, spendByDay } from '@/utils/budget'
 import { todayKey } from '@/utils/dates'
 import { isDoneOn, isForToday } from '@/utils/habits'
 import { balancesByPerson, totalsOf } from '@/utils/ious'
 import { upcomingItems } from '@/utils/upcoming'
 import { getGreeting } from '@/utils/utils-functions'
 
+/** The first days of a month are when last month is worth a look. */
+const REVIEW_DAYS = 7
+
 const Dashboard: React.FC = () => {
+  const dispatch = useDispatch<AppDispatch>()
   const user = useSelector(selectUser)
   // Below lg the three cards swipe; desktop stacks them. Branching here mounts
   // each card once, which hiding with CSS wouldn't.
   const isMobile = useIsMobile()
   const [month] = useState(() => moment().startOf('month'))
-  const [sheet, setSheet] = useState<'budget' | 'recurring' | null>(null)
+  const [sheet, setSheet] = useState<'budget' | 'recurring' | 'afford' | 'review' | null>(null)
 
   const money = useMonth(month)
   const { goals, isLoading: goalsLoading, toggleHabit } = useGoals()
   const { ious, isLoading: iousLoading } = useIous()
   const recurring = useRecurring()
+
+  const lastMonthSpent = useLastMonthSpent(month, !money.isLoading)
 
   const { details } = money
   const expenses = useMemo(() => details?.expenseRecords ?? [], [details])
@@ -49,7 +62,13 @@ const Dashboard: React.FC = () => {
   const budget = details?.monthlyBudget?.amount ?? 0
 
   const days = useMemo(() => spendByDay(expenses, month), [expenses, month])
-  const pace = budgetPace(budget, spent, days[moment().date() - 1] ?? 0, month)
+  const pace = budgetPace({
+    budget,
+    spent,
+    spentToday: days[moment().date() - 1] ?? 0,
+    bills: billsStillDue(recurring.rules),
+    month,
+  })
 
   const habits = goals
     .filter((g) => !g.isCompleted)
@@ -77,6 +96,28 @@ const Dashboard: React.FC = () => {
   )
   const goalsCard = <GoalsSummaryCard goals={goals} isLoading={goalsLoading} />
   const iouCard = <IouSummaryCard totals={totals} people={people} isLoading={iousLoading} />
+
+  const lastMonth = month.clone().subtract(1, 'month')
+  // Without spending there's nothing to look back on
+  const lastMonthReview = moment().date() <= REVIEW_DAYS && (lastMonthSpent ?? 0) > 0 && (
+    <Panel className="overflow-hidden">
+      <button type="button" onClick={() => setSheet('review')} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-grey-x100">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-grey-x100"><CalendarCheck className="h-5 w-5 text-primary" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">{lastMonth.format('MMMM')} in review</span>
+          <span className="block truncate text-xs text-muted-foreground">See how the month went</span>
+        </span>
+        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+      </button>
+    </Panel>
+  )
+
+  const startSteps = [
+    { title: 'Set a monthly budget', why: 'Shows what you can spend each day', isDone: pace.hasBudget, onStart: () => setSheet('budget') },
+    { title: 'Add your first expense', why: 'Or type it, like "lunch 250"', isDone: expenses.length > 0, onStart: () => dispatch(openAdd('expense')) },
+    { title: 'Start a goal', why: 'Something to save for, finish or do every day', isDone: goals.length > 0, onStart: () => dispatch(openAdd('goal')) },
+  ]
+  const isNew = !money.isLoading && !money.hasFailed && !goalsLoading && !details?.carryOverBudget && lastMonthSpent === 0
 
   const upNext = (
     <UpNext habits={habits} items={upcoming} onToggleHabit={(goal, task) => void toggleHabit(goal, task)} onOpenRecurring={() => setSheet('recurring')} />
@@ -116,9 +157,13 @@ const Dashboard: React.FC = () => {
               carryOver={details?.carryOverBudget}
               onCopyBudget={() => void money.copyLastBudget()}
               onSetBudget={() => setSheet('budget')}
+              onCheckPrice={() => setSheet('afford')}
+              onOpenBills={() => setSheet('recurring')}
               isLoading={money.isLoading}
             />
           )}
+          {lastMonthReview}
+          {isNew && <GettingStarted userId={user.id} steps={startSteps} />}
           {isMobile && upNext}
           {isMobile ? (
             <FeatureCarousel
@@ -153,6 +198,8 @@ const Dashboard: React.FC = () => {
         lastBudget={details?.carryOverBudget?.amount}
         onSave={money.saveBudget}
       />
+      <AffordSheet open={sheet === 'afford'} onOpenChange={closeSheet} pace={pace} goals={goals} />
+      <MonthReviewSheet open={sheet === 'review'} onOpenChange={closeSheet} month={lastMonth} />
       <RecurringManager open={sheet === 'recurring'} onOpenChange={closeSheet} actions={recurring} />
     </div>
   )

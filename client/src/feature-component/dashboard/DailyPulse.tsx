@@ -1,5 +1,6 @@
 import React from 'react'
 import moment from 'moment'
+import { ChevronRight } from 'lucide-react'
 import HeroPanel, { HeroStats } from '@/components/app/HeroPanel'
 import { useCurrency } from '@/hooks/useCurrency'
 import type { BudgetPace } from '@/utils/budget'
@@ -16,6 +17,8 @@ interface DailyPulseProps {
   carryOver?: CarryOverBudget | null
   onCopyBudget: () => void
   onSetBudget: () => void
+  onCheckPrice: () => void
+  onOpenBills: () => void
   isLoading: boolean
 }
 
@@ -59,7 +62,7 @@ const heroButton = 'inline-flex h-11 items-center justify-center rounded-xl px-4
 
 /** The answer to "can I spend today?", with the month behind it. */
 const DailyPulse: React.FC<DailyPulseProps> = ({
-  pace, days, habitsDone, habitsTotal, iouNet, carryOver, onCopyBudget, onSetBudget, isLoading,
+  pace, days, habitsDone, habitsTotal, iouNet, carryOver, onCopyBudget, onSetBudget, onCheckPrice, onOpenBills, isLoading,
 }) => {
   const { symbol } = useCurrency()
   const money = (n: number) => `${symbol}${fmtRound(Math.abs(n))}`
@@ -70,6 +73,14 @@ const DailyPulse: React.FC<DailyPulseProps> = ({
     ? { label: 'Spent today', value: money(spentToday), caption: 'Set a budget to see what you can spend each day' }
     : pace.isOver
       ? { label: 'Over budget this month', value: money(pace.left), caption: `${pace.daysLeft} ${pace.daysLeft === 1 ? 'day' : 'days'} until it starts again` }
+      : pace.free === 0 && pace.heldForBills > 0
+        ? {
+            label: 'Left to spend today',
+            value: money(0),
+            caption: pace.heldForBills > pace.left
+              ? `Bills still due come to ${money(pace.heldForBills - pace.left)} more than what's left`
+              : 'What is left this month is needed for bills',
+          }
       : isOverToday
         ? {
             label: "Over today's share",
@@ -83,7 +94,26 @@ const DailyPulse: React.FC<DailyPulseProps> = ({
           }
 
   return (
-    <HeroPanel tone="money" label={label} value={value} caption={caption} isLoading={isLoading}>
+    <HeroPanel
+      tone="money"
+      label={label}
+      value={value}
+      caption={caption}
+      isLoading={isLoading}
+      corner={
+        !isLoading && pace.hasBudget && !pace.isOver && (
+          <button type="button" onClick={onCheckPrice} className="-mr-1 inline-flex h-9 items-center rounded-full bg-white/15 px-3.5 text-sm font-semibold transition-colors hover:bg-white/25">
+            Can I afford it?
+          </button>
+        )
+      }
+    >
+      {!isLoading && pace.hasBudget && !pace.isOver && pace.heldForBills > 0 && (
+        <button type="button" onClick={onOpenBills} className="mt-1 inline-flex min-h-8 items-center gap-1 text-left text-sm text-white/80 hover:text-white">
+          {money(pace.heldForBills)} kept aside for bills this month
+          <ChevronRight className="h-4 w-4 shrink-0" />
+        </button>
+      )}
       {!isLoading && !pace.hasBudget && (
         <div className="mt-4 flex flex-wrap gap-2">
           {carryOver && (

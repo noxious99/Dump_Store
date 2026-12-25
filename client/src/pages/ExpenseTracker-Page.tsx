@@ -1,7 +1,7 @@
 import React, { Suspense, useEffect, useState } from 'react'
 import { useSelector } from 'react-redux'
 import moment from 'moment'
-import { ChartColumn, ChevronLeft, ChevronRight, Repeat, Search } from 'lucide-react'
+import { CalendarCheck, ChartColumn, ChevronLeft, ChevronRight, Repeat, Search } from 'lucide-react'
 import HeroPanel, { HeroStats } from '@/components/app/HeroPanel'
 import LoadError from '@/components/app/LoadError'
 import { PageHeader, Panel } from '@/components/app/bits'
@@ -10,6 +10,7 @@ import BudgetSheet from '@/feature-component/expense-tracker/BudgetSheet'
 import CategoryBudgets from '@/feature-component/expense-tracker/CategoryBudgets'
 import ExpenseRecordsList from '@/feature-component/expense-tracker/ExpenseRecordsList'
 import ExpenseTrackerSkeleton from '@/feature-component/expense-tracker/ExpenseTrackerSkeleton'
+import MonthReviewSheet from '@/feature-component/expense-tracker/MonthReviewSheet'
 import RecordDetailSheet from '@/feature-component/expense-tracker/RecordDetailSheet'
 import RecurringManager from '@/feature-component/expense-tracker/RecurringManager'
 import SearchSheet from '@/feature-component/expense-tracker/SearchSheet'
@@ -18,14 +19,14 @@ import { useMonth } from '@/hooks/useMonth'
 import { useRecurring } from '@/hooks/useRecurring'
 import { selectDataVersion } from '@/store/uiSlice'
 import axiosInstance from '@/utils/axiosInstance'
-import { budgetPace } from '@/utils/budget'
+import { billsStillDue, budgetPace } from '@/utils/budget'
 import { fmtRound } from '@/utils/money'
 import type { CategoryOption, LedgerEntry } from '@/types/expenseTracker'
 
 // The chart library is most of this page's weight, so it waits for Trends to open
 const AnalyticsSheet = React.lazy(() => import('@/feature-component/expense-tracker/AnalyticsSheet'))
 
-type OpenSheet = 'budget' | 'recurring' | 'analytics' | 'search' | null
+type OpenSheet = 'budget' | 'recurring' | 'analytics' | 'search' | 'review' | null
 
 const heroButton = 'inline-flex h-11 items-center justify-center rounded-xl px-4 text-sm font-bold transition-colors'
 
@@ -50,7 +51,7 @@ const ExpenseTracker: React.FC = () => {
   const spent = details?.totalSpend?.amount ?? 0
   const income = details?.totalIncome?.amount ?? 0
   const budget = details?.monthlyBudget?.amount ?? 0
-  const pace = budgetPace(budget, spent, 0, month)
+  const pace = budgetPace({ budget, spent, spentToday: 0, bills: billsStillDue(recurring.rules), month })
   const last = details?.carryOverBudget
 
   const activeRules = recurring.rules.filter((r) => r.isActive).length
@@ -74,7 +75,7 @@ const ExpenseTracker: React.FC = () => {
       ? `You planned ${money(budget)} for ${isCurrent ? 'this month' : month.format('MMMM')}`
       : isCurrent
         ? pace.daysLeft > 1
-          ? `${money(pace.left / pace.daysLeft)} a day for ${pace.daysLeft} days`
+          ? `${money(pace.free / pace.daysLeft)} a day for ${pace.daysLeft} days${pace.heldForBills > 0 ? `, with ${money(pace.heldForBills)} kept for bills` : ''}`
           : 'Last day of the month'
         : `You stayed under ${money(budget)}`
 
@@ -146,7 +147,17 @@ const ExpenseTracker: React.FC = () => {
               <CategoryBudgets budget={budget} allocations={allocations} categories={categories} readOnly={!isCurrent} onSave={saveAllocation} />
             )}
 
-            <Panel className="overflow-hidden">
+            <Panel className="divide-y divide-border overflow-hidden">
+              {!isCurrent && expenses.length > 0 && (
+                <button type="button" onClick={() => setSheet('review')} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-grey-x100">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-grey-x100"><CalendarCheck className="h-5 w-5 text-primary" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold">{month.format('MMMM')} in review</span>
+                    <span className="block truncate text-xs text-muted-foreground">What changed and what was left over</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                </button>
+              )}
               <button type="button" onClick={() => setSheet('recurring')} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-grey-x100">
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-grey-x100"><Repeat className="h-5 w-5 text-primary" /></span>
                 <span className="min-w-0 flex-1">
@@ -168,6 +179,7 @@ const ExpenseTracker: React.FC = () => {
 
       <BudgetSheet open={sheet === 'budget'} onOpenChange={closeSheet} budget={budget} spent={spent} income={income} lastBudget={last?.amount} onSave={saveBudget} />
       <RecurringManager open={sheet === 'recurring'} onOpenChange={closeSheet} actions={recurring} />
+      <MonthReviewSheet open={sheet === 'review'} onOpenChange={closeSheet} month={month} />
       <SearchSheet open={sheet === 'search'} onOpenChange={closeSheet} categories={categories} onOpen={setEntry} />
       {sheet === 'analytics' && (
         <Suspense fallback={null}>
