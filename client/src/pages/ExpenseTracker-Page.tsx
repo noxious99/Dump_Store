@@ -1,11 +1,11 @@
-import React, { Suspense, useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useSelector } from 'react-redux'
 import moment from 'moment'
 import { CalendarCheck, ChartColumn, ChevronLeft, ChevronRight, Repeat, Search } from 'lucide-react'
 import HeroPanel, { HeroStats } from '@/components/app/HeroPanel'
 import LoadError from '@/components/app/LoadError'
 import { PageHeader, Panel } from '@/components/app/bits'
-import { smallButton } from '@/components/app/styles'
+import { pageShell, smallButton } from '@/components/app/styles'
 import BudgetSheet from '@/feature-component/expense-tracker/BudgetSheet'
 import CategoryBudgets from '@/feature-component/expense-tracker/CategoryBudgets'
 import ExpenseRecordsList from '@/feature-component/expense-tracker/ExpenseRecordsList'
@@ -13,13 +13,19 @@ import ExpenseTrackerSkeleton from '@/feature-component/expense-tracker/ExpenseT
 import MonthReviewSheet from '@/feature-component/expense-tracker/MonthReviewSheet'
 import RecordDetailSheet from '@/feature-component/expense-tracker/RecordDetailSheet'
 import RecurringManager from '@/feature-component/expense-tracker/RecurringManager'
+import SearchField from '@/feature-component/expense-tracker/SearchField'
+import SearchResults from '@/feature-component/expense-tracker/SearchResults'
 import SearchSheet from '@/feature-component/expense-tracker/SearchSheet'
+import SpendCurve from '@/feature-component/expense-tracker/SpendCurve'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useCurrency } from '@/hooks/useCurrency'
+import { useIsMobile } from '@/hooks/useIsMobile'
 import { useMonth } from '@/hooks/useMonth'
+import { useRecordSearch } from '@/hooks/useRecordSearch'
 import { useRecurring } from '@/hooks/useRecurring'
 import { selectDataVersion } from '@/store/uiSlice'
 import axiosInstance from '@/utils/axiosInstance'
-import { billsStillDue, budgetPace } from '@/utils/budget'
+import { billsStillDue, budgetPace, spendByDay } from '@/utils/budget'
 import { fmtRound } from '@/utils/money'
 import type { CategoryOption, LedgerEntry } from '@/types/expenseTracker'
 
@@ -27,6 +33,9 @@ import type { CategoryOption, LedgerEntry } from '@/types/expenseTracker'
 const AnalyticsSheet = React.lazy(() => import('@/feature-component/expense-tracker/AnalyticsSheet'))
 
 type OpenSheet = 'budget' | 'recurring' | 'analytics' | 'search' | 'review' | null
+
+/** Select can't hold an empty value. */
+const ANY = 'any'
 
 const heroButton = 'inline-flex h-11 items-center justify-center rounded-xl px-4 text-sm font-bold transition-colors'
 
@@ -38,6 +47,22 @@ const ExpenseTracker: React.FC = () => {
   const [categories, setCategories] = useState<CategoryOption[]>([])
   const dataVersion = useSelector(selectDataVersion)
   const recurring = useRecurring()
+  const isMobile = useIsMobile()
+  const search = useRecordSearch()
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  // "/" jumps to search, like in GitHub and Gmail
+  useEffect(() => {
+    if (isMobile) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable]')) return
+      if (document.querySelector('[role=dialog], [role=alertdialog], [role=menu], [role=listbox]')) return
+      e.preventDefault()
+      searchRef.current?.focus()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isMobile])
   const { details, allocations, isLoading, hasFailed, retry, saveBudget, copyLastBudget, saveAllocation } = useMonth(month)
 
   useEffect(() => {
@@ -47,7 +72,8 @@ const ExpenseTracker: React.FC = () => {
   const isCurrent = month.isSame(moment(), 'month')
   const money = (n: number) => `${symbol}${fmtRound(n)}`
 
-  const expenses = details?.expenseRecords ?? []
+  const expenses = useMemo(() => details?.expenseRecords ?? [], [details])
+  const days = useMemo(() => spendByDay(expenses, month), [expenses, month])
   const spent = details?.totalSpend?.amount ?? 0
   const income = details?.totalIncome?.amount ?? 0
   const budget = details?.monthlyBudget?.amount ?? 0
@@ -80,9 +106,9 @@ const ExpenseTracker: React.FC = () => {
         : `You stayed under ${money(budget)}`
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-4 pb-10 pt-1 lg:space-y-6 lg:px-8 lg:pt-4">
+    <div className={pageShell}>
       <PageHeader title="Expenses">
-        <button type="button" onClick={() => setSheet('search')} className={smallButton}>
+        <button type="button" onClick={() => setSheet('search')} className={`${smallButton} lg:hidden`}>
           <Search className="h-4 w-4" />Search
         </button>
         <button type="button" onClick={() => setSheet('analytics')} className={smallButton}>
@@ -95,10 +121,11 @@ const ExpenseTracker: React.FC = () => {
       ) : isLoading || !details ? (
         <ExpenseTrackerSkeleton />
       ) : (
-        <div className="space-y-6 lg:grid lg:grid-cols-[2fr_3fr] lg:items-start lg:gap-8 lg:space-y-0">
-          <div className="space-y-6 lg:sticky lg:top-20">
+        <div className="space-y-6 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,3fr)] lg:items-start lg:gap-x-6 lg:gap-y-7 lg:space-y-0">
             <HeroPanel
               tone="money"
+              className="lg:col-span-2"
+              aside={(budget > 0 || days.some((n) => n > 0)) && <SpendCurve days={days} budget={budget} month={month} />}
               label={!pace.hasBudget ? 'Spent' : pace.isOver ? 'Over budget' : 'Left to spend'}
               value={money(pace.hasBudget ? Math.abs(pace.left) : spent)}
               caption={caption}
@@ -143,6 +170,7 @@ const ExpenseTracker: React.FC = () => {
               />
             </HeroPanel>
 
+          <div className="space-y-6 lg:order-2">
             {pace.hasBudget && (
               <CategoryBudgets budget={budget} allocations={allocations} categories={categories} readOnly={!isCurrent} onSave={saveAllocation} />
             )}
@@ -173,7 +201,31 @@ const ExpenseTracker: React.FC = () => {
             </Panel>
           </div>
 
-          <ExpenseRecordsList key={month.format('YYYY-MM')} month={month} expenses={expenses} incomes={details.incomeRecords ?? []} onOpen={setEntry} />
+          <div className="lg:order-1">
+            {!isMobile && (
+              <div className="mb-3 flex gap-2">
+                <div className="flex-1">
+                  <SearchField ref={searchRef} value={search.query} onChange={search.setQuery} shortcut="/" onKeyDown={(e) => e.key === 'Escape' && search.clear()} />
+                </div>
+                <Select value={search.categoryId || ANY} onValueChange={(value) => search.setCategoryId(value === ANY ? '' : value)}>
+                  <SelectTrigger aria-label="Category" className={`h-12! w-44 rounded-xl border-border bg-card font-semibold ${search.categoryId ? 'capitalize' : ''}`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ANY}>Any category</SelectItem>
+                    {categories.map((c) => <SelectItem key={c._id} value={c._id} className="capitalize">{c.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {!isMobile && search.isAsking && (
+              <Panel className="overflow-hidden pb-2"><SearchResults search={search} onOpen={setEntry} /></Panel>
+            )}
+            {/* Kept while searching, so clearing it brings back the same open weeks */}
+            <div hidden={!isMobile && search.isAsking}>
+              <ExpenseRecordsList key={month.format('YYYY-MM')} month={month} expenses={expenses} incomes={details.incomeRecords ?? []} onOpen={setEntry} />
+            </div>
+          </div>
         </div>
       )}
 
