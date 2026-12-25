@@ -1,270 +1,169 @@
-import React, { useEffect, useState } from "react";
-import logo from "../assets/tracero_logo.png";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import {
-    Sheet,
-    SheetContent,
-    SheetHeader,
-    SheetTitle,
-    SheetTrigger,
-} from "@/components/ui/sheet";
-import { useDispatch, useSelector } from "react-redux";
-import { logout, selectUser } from "@/feature-component/auth/userSlice";
-import UserMenu from "./UserMenu";
-import { IoMdMenu } from "react-icons/io";
-import { FiLogOut } from "react-icons/fi";
-import { FaRegUserCircle } from "react-icons/fa";
-import { RiDashboardFill } from "react-icons/ri";
-import { Sun, Moon } from "lucide-react";
-import { useTheme } from "@/hooks/useTheme";
+import React, { useEffect, useState } from 'react'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useDispatch, useSelector } from 'react-redux'
+import { Menu, Moon, Plus, Sun } from 'lucide-react'
+import logo from '../assets/tracero_logo.png'
+import { Button } from '@/components/ui/button'
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { logout, selectUser } from '@/feature-component/auth/userSlice'
+import { openAdd } from '@/store/uiSlice'
+import { useTheme } from '@/hooks/useTheme'
+import type { AppDispatch } from '@/store/store'
+import UserMenu from './UserMenu'
+import { NAV_ITEMS, addTypeFor } from './navItems'
 
 // Homepage section anchors (h2 ids get scroll-margin for the sticky nav)
 const HOME_LINKS = [
-    { label: "What's inside", href: '#toolkit-heading' },
-    { label: 'How it works', href: '#how-it-works-heading' },
-    { label: 'In practice', href: '#day-heading' },
+  { label: "What's inside", href: '#toolkit-heading' },
+  { label: 'How it works', href: '#how-it-works-heading' },
+  { label: 'In practice', href: '#day-heading' },
 ]
 
+// The white logo PNG recolored with the brand gradient through a CSS mask
+const logoMask: React.CSSProperties = {
+  aspectRatio: '558 / 502',
+  WebkitMask: `url(${logo}) center / contain no-repeat`,
+  mask: `url(${logo}) center / contain no-repeat`,
+}
+
+const iconButton = 'flex h-10 w-10 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-foreground/10'
+
 const Navbar: React.FC = () => {
-    const [loggedinState, setLoggedinState] = useState(false)
-    const [isOpen, setIsOpen] = useState(false);
-    const [scrolled, setScrolled] = useState(false)
-    const user = useSelector(selectUser)
-    const dispatch = useDispatch()
-    const navigate = useNavigate()
-    const { pathname } = useLocation()
-    const { resolvedTheme, toggleTheme } = useTheme()
+  const [isMenuOpen, setIsMenuOpen] = useState(false)
+  const [isScrolled, setIsScrolled] = useState(false)
+  const user = useSelector(selectUser)
+  const dispatch = useDispatch<AppDispatch>()
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const { resolvedTheme, toggleTheme } = useTheme()
 
-    const isHome = pathname === '/home' || pathname === '/'
+  const isLoggedIn = Boolean(user.token)
+  const isHome = pathname === '/home' || pathname === '/'
+  const isDark = resolvedTheme === 'dark'
 
-    useEffect(() => {
-        if (user.token) {
-            setLoggedinState(true)
-        } else {
-            setLoggedinState(false)
-        }
-    }, [user])
+  // Transparent at the top, solid once content scrolls under it
+  useEffect(() => {
+    const onScroll = () => setIsScrolled(window.scrollY > 8)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
 
-    // Transparent over the hero, glass once the page scrolls
-    useEffect(() => {
-        const onScroll = () => setScrolled(window.scrollY > 8)
-        onScroll()
-        window.addEventListener('scroll', onScroll, { passive: true })
-        return () => window.removeEventListener('scroll', onScroll)
-    }, [])
+  const handleLogout = () => {
+    dispatch(logout())
+    navigate('/')
+  }
 
-    const handleLogout = async () => {
-        await dispatch(logout())
-        navigate("/")
-    }
+  const themeButton = (
+    <button type="button" onClick={toggleTheme} aria-label={isDark ? 'Use light mode' : 'Use dark mode'} className={iconButton}>
+      {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+    </button>
+  )
 
-    return (
-        <nav
-            className={`sticky top-0 z-50 transition-[background-color,border-color,backdrop-filter] duration-300 ${
-                scrolled
-                    ? 'bg-background/70 backdrop-blur-md border-b border-border/60'
-                    : 'bg-transparent border-b border-transparent'
-            }`}
-        >
-            <div className="max-w-7xl mx-auto h-14 md:h-16 flex justify-between items-center px-4 sm:px-6 lg:px-12">
-            <div className="flex items-center">
-                {/* Logo - Always links to home page. Gradient-recolored from the white
-                    logo PNG via CSS mask, using the brand from-primary→to-accent flow
-                    (theme-aware via CSS vars). */}
-                <Link to="/home" className="flex items-center gap-2.5 group">
-                    <div
-                        role="img"
-                        aria-label="Tracero"
-                        className="h-[24px] sm:h-[30px] lg:h-[34px] transition-transform duration-200 group-hover:scale-105 bg-gradient-to-r from-primary to-accent"
-                        style={{
-                            aspectRatio: "558 / 502",
-                            WebkitMaskImage: `url(${logo})`,
-                            maskImage: `url(${logo})`,
-                            WebkitMaskRepeat: "no-repeat",
-                            maskRepeat: "no-repeat",
-                            WebkitMaskPosition: "center",
-                            maskPosition: "center",
-                            WebkitMaskSize: "contain",
-                            maskSize: "contain",
-                        }}
-                    />
-                    <span
-                        className="text-base sm:text-lg font-extrabold tracking-tight text-foreground"
-                        style={{ fontFamily: 'var(--font-heading)' }}
-                    >
-                        Tracero
-                    </span>
-                </Link>
+  return (
+    <nav
+      aria-label="Site"
+      className={`sticky top-0 z-40 border-b transition-[background-color,border-color] duration-300 ${
+        isScrolled ? 'border-border/60 bg-background/85 backdrop-blur-md' : 'border-transparent bg-transparent'
+      }`}
+    >
+      <div className={`mx-auto flex h-14 items-center justify-between px-4 md:h-16 ${isHome ? 'max-w-7xl sm:px-6 lg:px-12' : 'max-w-6xl lg:px-8'}`}>
+        <div className="flex items-center gap-6 lg:gap-10">
+          <Link to="/home" className="flex items-center gap-2.5">
+            <span role="img" aria-label="Tracero" className="block h-6 bg-gradient-to-r from-primary to-accent sm:h-7" style={logoMask} />
+            <span aria-hidden className="text-base font-extrabold tracking-tight text-foreground sm:text-lg">Tracero</span>
+          </Link>
 
-                {/* Homepage section anchors */}
-                {isHome && (
-                    <div className="hidden md:flex items-center gap-6 ml-10">
-                        {HOME_LINKS.map((link) => (
-                            <a
-                                key={link.href}
-                                href={link.href}
-                                className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
-                            >
-                                {link.label}
-                            </a>
-                        ))}
-                    </div>
-                )}
-            </div>
-
-            {/* Desktop Links */}
-            <div className="hidden md:flex items-center gap-3">
-                <button
-                    onClick={toggleTheme}
-                    aria-label="Toggle theme"
-                    className="p-2 rounded-lg hover:bg-foreground/10 transition-colors"
+          {isLoggedIn && !isHome ? (
+            <div className="hidden items-center gap-1 md:flex">
+              {NAV_ITEMS.map(({ to, label }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  className={({ isActive }) =>
+                    `rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
+                      isActive ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'
+                    }`
+                  }
                 >
-                    {resolvedTheme === 'dark' ? (
-                        <Sun className="w-5 h-5 text-foreground" />
-                    ) : (
-                        <Moon className="w-5 h-5 text-foreground" />
-                    )}
-                </button>
-                {!loggedinState ? (
-                    <>
-                        <Button
-                            asChild
-                            variant="ghost"
-                            className="text-foreground/90 hover:text-foreground hover:bg-foreground/10 font-medium"
-                        >
-                            <Link to="/auth?mode=signin">Sign in</Link>
-                        </Button>
-                        <Button
-                            asChild
-                            className="font-semibold shadow-sm rounded-xl"
-                        >
-                            <Link to="/auth?mode=signup">Get started</Link>
-                        </Button>
-                    </>
-                ) : (
-                    <UserMenu onLogOut={handleLogout} />
-                )}
+                  {label}
+                </NavLink>
+              ))}
             </div>
-
-            {/* Mobile Menu */}
-            <div className="md:hidden">
-                <Sheet open={isOpen} onOpenChange={setIsOpen}>
-                    <SheetTrigger asChild>
-                        <button
-                            aria-label="Open menu"
-                            className="p-2 rounded-lg hover:bg-foreground/10 transition-colors"
-                        >
-                            <IoMdMenu className="text-2xl text-foreground" />
-                        </button>
-                    </SheetTrigger>
-                    <SheetContent side="right" className="p-6 bg-background border-l border-border">
-                        <SheetHeader>
-                            <SheetTitle className="text-xl font-semibold text-foreground">
-                                Menu
-                            </SheetTitle>
-                        </SheetHeader>
-                        <div className="flex flex-col gap-3 mt-8">
-                            {isHome && (
-                                <div className="flex flex-col gap-1 mb-2 pb-4 border-b border-border">
-                                    {HOME_LINKS.map((link) => (
-                                        <a
-                                            key={link.href}
-                                            href={link.href}
-                                            onClick={() => setIsOpen(false)}
-                                            className="py-2 text-base font-medium text-foreground/90 hover:text-primary transition-colors"
-                                        >
-                                            {link.label}
-                                        </a>
-                                    ))}
-                                </div>
-                            )}
-                            {!loggedinState ? (
-                                <>
-                                    <Button
-                                        asChild
-                                        className="w-full h-12 font-semibold"
-                                        onClick={() => setIsOpen(false)}
-                                    >
-                                        <Link to="/auth?mode=signin">Sign in</Link>
-                                    </Button>
-                                    <Button
-                                        asChild
-                                        variant="outline"
-                                        className="w-full h-12 font-semibold border-2"
-                                        onClick={() => setIsOpen(false)}
-                                    >
-                                        <Link to="/auth?mode=signup">Sign up</Link>
-                                    </Button>
-                                </>
-                            ) : (
-                                <>
-                                    {/* User Info */}
-                                    <div className="flex flex-col items-center py-6 mb-4 border-b border-border">
-                                        <Avatar className="w-16 h-16 mb-3 ring-2 ring-primary/20">
-                                            <AvatarImage src={user.avatar} alt="User" />
-                                            <AvatarFallback className="bg-primary/10 text-primary text-xl font-semibold">
-                                                {user.username?.charAt(0).toUpperCase() || 'U'}
-                                            </AvatarFallback>
-                                        </Avatar>
-                                        <div className="text-lg font-semibold text-foreground">{user.username}</div>
-                                        <div className="text-sm text-muted-foreground">{user.email}</div>
-                                    </div>
-
-                                    {/* Menu Items */}
-                                    <Button
-                                        asChild
-                                        variant="ghost"
-                                        className="w-full h-12 justify-start gap-3 text-foreground hover:bg-primary/5 hover:text-primary"
-                                        onClick={() => setIsOpen(false)}
-                                    >
-                                        <Link to="/dashboard">
-                                            <RiDashboardFill className="text-lg" />
-                                            Dashboard
-                                        </Link>
-                                    </Button>
-                                    <Button
-                                        asChild
-                                        variant="ghost"
-                                        className="w-full h-12 justify-start gap-3 text-foreground hover:bg-primary/5 hover:text-primary"
-                                        onClick={() => setIsOpen(false)}
-                                    >
-                                        <Link to="/profile">
-                                            <FaRegUserCircle className="text-lg" />
-                                            Profile
-                                        </Link>
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        className="w-full h-12 justify-start gap-3 text-foreground hover:bg-primary/5 hover:text-primary"
-                                        onClick={toggleTheme}
-                                    >
-                                        {resolvedTheme === 'dark' ? (
-                                            <Sun className="w-[18px] h-[18px]" />
-                                        ) : (
-                                            <Moon className="w-[18px] h-[18px]" />
-                                        )}
-                                        {resolvedTheme === 'dark' ? 'Light Mode' : 'Dark Mode'}
-                                    </Button>
-                                    <div className="border-t border-border my-2" />
-                                    <Button
-                                        variant="ghost"
-                                        className="w-full h-12 justify-start gap-3 text-error hover:bg-error/5 hover:text-error"
-                                        onClick={handleLogout}
-                                    >
-                                        <FiLogOut className="text-lg" />
-                                        Sign Out
-                                    </Button>
-                                </>
-                            )}
-                        </div>
-                    </SheetContent>
-                </Sheet>
+          ) : isHome ? (
+            <div className="hidden items-center gap-6 md:flex">
+              {HOME_LINKS.map((link) => (
+                <a key={link.href} href={link.href} className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
+                  {link.label}
+                </a>
+              ))}
             </div>
-            </div>
-        </nav>
-    );
-};
+          ) : null}
+        </div>
 
-export default Navbar;
+        {isLoggedIn ? (
+          <div className="flex items-center gap-3">
+            {isHome ? (
+              <Button asChild className="rounded-xl font-semibold">
+                <Link to="/dashboard">Open app</Link>
+              </Button>
+            ) : (
+              <button
+                type="button"
+                title="Add (N)"
+                onClick={() => dispatch(openAdd(addTypeFor(pathname)))}
+                className="hidden h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground transition-colors hover:bg-accent md:inline-flex"
+              >
+                <Plus className="h-4 w-4" strokeWidth={2.6} />
+                Add
+              </button>
+            )}
+            <UserMenu onLogOut={handleLogout} />
+          </div>
+        ) : (
+          <>
+            <div className="hidden items-center gap-3 md:flex">
+              {themeButton}
+              <Button asChild variant="ghost" className="font-medium text-foreground/90 hover:bg-foreground/10 hover:text-foreground">
+                <Link to="/auth?mode=signin">Sign in</Link>
+              </Button>
+              <Button asChild className="rounded-xl font-semibold">
+                <Link to="/auth?mode=signup">Get started</Link>
+              </Button>
+            </div>
+            <div className="flex items-center md:hidden">
+              {themeButton}
+              <Sheet open={isMenuOpen} onOpenChange={setIsMenuOpen}>
+                <SheetTrigger aria-label="Open menu" className={iconButton}>
+                  <Menu className="h-6 w-6" />
+                </SheetTrigger>
+                <SheetContent side="right" className="flex flex-col gap-3 border-l border-border bg-background p-6">
+                  <SheetHeader>
+                    <SheetTitle className="text-xl font-bold">Menu</SheetTitle>
+                  </SheetHeader>
+                  {isHome && (
+                    <div className="mb-2 flex flex-col border-b border-border py-4">
+                      {HOME_LINKS.map((link) => (
+                        <a key={link.href} href={link.href} onClick={() => setIsMenuOpen(false)} className="py-2.5 text-base font-medium text-foreground">
+                          {link.label}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  <Button asChild className="h-12 w-full rounded-xl font-semibold" onClick={() => setIsMenuOpen(false)}>
+                    <Link to="/auth?mode=signup">Get started</Link>
+                  </Button>
+                  <Button asChild variant="outline" className="h-12 w-full rounded-xl font-semibold" onClick={() => setIsMenuOpen(false)}>
+                    <Link to="/auth?mode=signin">Sign in</Link>
+                  </Button>
+                </SheetContent>
+              </Sheet>
+            </div>
+          </>
+        )}
+      </div>
+    </nav>
+  )
+}
+
+export default Navbar
