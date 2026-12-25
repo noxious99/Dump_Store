@@ -47,11 +47,11 @@ const Signup: React.FC = () => {
     .object({
       username: z
         .string()
-        .min(3, { message: "Email must be at least 3 characters." }),
+        .min(3, { message: "Username must be at least 3 characters." }),
 
       email: z
         .string()
-        .min(5, { message: "Email must be at least 3 characters." })
+        .min(5, { message: "Email must be at least 5 characters." })
         .max(50, { message: "Email must not exceed 50 characters." })
         .email({ message: "Please enter a valid email." }),
 
@@ -91,12 +91,10 @@ const Signup: React.FC = () => {
       currency: detectCurrencyFromLocale(navigator.language)
     }
     setIsLoading(true)
-    const res: any = await dispatch(signupUser(payload))
-    if (res.error) {
-      let errorMsg = res.payload
-      setRegisterFailedMessage(errorMsg)
-    } else {
-      setRegisterFailedMessage("")
+    setRegisterFailedMessage("")
+    const result = await dispatch(signupUser(payload))
+    if (signupUser.rejected.match(result)) {
+      setRegisterFailedMessage(typeof result.payload === "string" ? result.payload : "Couldn't create your account. Try again")
     }
     setIsLoading(false)
   }
@@ -123,7 +121,7 @@ const Signup: React.FC = () => {
 
           <CardContent>
             <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+              <form id="signup-form" onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
                 {/* Email */}
                 <FormField
                   control={form.control}
@@ -137,6 +135,7 @@ const Signup: React.FC = () => {
                       <FormControl>
                         <Input
                           type="email"
+                          autoComplete="email"
                           placeholder="your@email.com"
                           className='h-12 bg-muted border-border focus:border-primary focus:ring-2 focus:ring-primary/20 rounded-lg'
                           {...field}
@@ -160,6 +159,8 @@ const Signup: React.FC = () => {
                       <FormControl>
                         <Input
                           type="text"
+                          autoComplete="username"
+                          autoCapitalize="none"
                           placeholder="Pick a unique username"
                           className='h-12 bg-muted border-border focus:border-primary focus:ring-2 focus:ring-primary/20 rounded-lg'
                           {...field}
@@ -184,12 +185,14 @@ const Signup: React.FC = () => {
                         <div className="relative">
                           <Input
                             type={showPassword ? "text" : "password"}
+                            autoComplete="new-password"
                             placeholder="Create a strong password"
                             className='h-12 bg-muted border-border focus:border-primary focus:ring-2 focus:ring-primary/20 rounded-lg pr-12'
                             {...field}
                           />
                           <button
                             type="button"
+                            aria-label={showPassword ? "Hide password" : "Show password"}
                             onClick={() => setShowPassword(!showPassword)}
                             className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                           >
@@ -216,12 +219,14 @@ const Signup: React.FC = () => {
                         <div className='relative'>
                           <Input
                             type={showConfirmPassword ? "text" : "password"}
+                            autoComplete="new-password"
                             placeholder="Re-enter your password"
                             className='h-12 bg-muted border-border focus:border-primary focus:ring-2 focus:ring-primary/20 rounded-lg pr-12'
                             {...field}
                           />
                           <button
                             type="button"
+                            aria-label={showConfirmPassword ? "Hide password" : "Show password"}
                             onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                             className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                           >
@@ -239,7 +244,7 @@ const Signup: React.FC = () => {
 
           <CardFooter className="flex-col gap-4 pt-2">
             {registerFailedMessage && (
-              <div className='w-full p-3 rounded-lg bg-error/10 border border-error/20 text-error text-sm font-medium text-center'>
+              <div role="alert" className='w-full p-3 rounded-lg bg-error/10 border border-error/20 text-error text-sm font-medium text-center'>
                 {registerFailedMessage}
               </div>
             )}
@@ -247,7 +252,7 @@ const Signup: React.FC = () => {
             <Button
               type="submit"
               className="w-full h-12 text-base font-semibold bg-primary hover:bg-accent rounded-lg shadow-md transition-all duration-200"
-              onClick={form.handleSubmit(onSubmit)}
+              form="signup-form"
               disabled={isLoading}
             >
               {isLoading ? (
@@ -260,19 +265,6 @@ const Signup: React.FC = () => {
               )}
             </Button>
 
-            <div className="flex items-center gap-4 w-full">
-              <div className="flex-1 h-px bg-border" />
-              <span className="text-sm text-muted-foreground">or</span>
-              <div className="flex-1 h-px bg-border" />
-            </div>
-
-            <Button
-              variant="outline"
-              className="w-full h-12 text-base font-medium border-2 border-border hover:bg-muted rounded-lg"
-              disabled
-            >
-              Sign up with Google
-            </Button>
 
             <p className='mt-4 text-sm text-muted-foreground'>
               Already have an account?{' '}

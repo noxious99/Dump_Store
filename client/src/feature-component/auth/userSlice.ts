@@ -1,7 +1,8 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import type { RootState } from "../../store/store";
-import { loginApi, signupApi } from "./userApi";
+import { loginApi, signupApi, refreshSessionApi } from "./userApi";
 import type { LoginPayload, SignupPayload } from "@/types/user";
+import { errorMessage } from "@/utils/apiError";
 import { getUserFromToken } from "@/utils/utils-functions";
 import { getCachedCurrency, getCachedCurrencyOrNull, setCachedCurrency, clearCachedCurrency, isSupportedCurrency } from "@/utils/currency";
 
@@ -14,7 +15,7 @@ interface userState {
   email: string,
   currency: string,
   token: string,
-  error: any,
+  error: unknown,
 }
 
 const initialState: userState = {
@@ -54,8 +55,8 @@ export const loginUser = createAsyncThunk("user/login", async (payload: LoginPay
       return rejectWithValue(res)
     }
     return res
-  } catch (error: any) {
-    return rejectWithValue(error || "Login failed");
+  } catch (error) {
+    return rejectWithValue(errorMessage(error, "Login failed"));
   }
 }
 )
@@ -68,9 +69,8 @@ export const signupUser = createAsyncThunk("user/register", async (payload: Sign
       return rejectWithValue(res)
     }
     return res
-  } catch (error: any) {
-    console.log("111111")
-    return rejectWithValue(error || "User Creation failed");
+  } catch (error) {
+    return rejectWithValue(errorMessage(error, "Couldn't create your account"));
   }
 }
 )
@@ -85,10 +85,25 @@ export const rehydrateUser = createAsyncThunk("user/rehydrate", async (_, { reje
     return rejectWithValue("Token invalid or expired")
   };
 
+  return { user: info.user, token };
+});
+
+/** Tokens older than this are renewed when the app opens. */
+const RENEW_AFTER_SECONDS = 24 * 60 * 60;
+
+/**
+ * Keep an active user signed in: once the token is a day old, trade it for a
+ * new one. A failure is ignored, since the current token still works.
+ * `force` renews now, after a profile change the token should carry.
+ */
+export const renewSession = createAsyncThunk("user/renew", async (force: boolean | undefined, { rejectWithValue }) => {
+  const token = localStorage.getItem("ACCESS_TOKEN");
+  const issuedAt = token ? getUserFromToken(token)?.iat : undefined;
+  if (!issuedAt || (!force && Date.now() / 1000 - issuedAt < RENEW_AFTER_SECONDS)) return null;
   try {
-    return { user: info.user, token };
-  } catch (err: any) {
-    return rejectWithValue(err.message || "Token invalid");
+    return (await refreshSessionApi()).token;
+  } catch {
+    return rejectWithValue(null);
   }
 });
 
@@ -120,7 +135,6 @@ export const userSlice = createSlice({
       })
       .addCase(loginUser.fulfilled, (state, action) => {
         state.loading = false;
-        console.log("action: ", action)
         if (action.payload && action.payload.token) {
           state.token = action.payload.token;
           localStorage.setItem("ACCESS_TOKEN", action.payload.token);
@@ -170,6 +184,18 @@ export const userSlice = createSlice({
         state.email = action.payload.user.email;
         state.currency = currencyFromRehydrate(action.payload.user.currency);
         state.token = action.payload.token;
+      })
+      .addCase(renewSession.fulfilled, (state, action) => {
+        if (!action.payload || !state.token) return;
+        state.token = action.payload;
+        localStorage.setItem("ACCESS_TOKEN", action.payload);
+        // The profile may have changed on another device
+        const info = getUserFromToken(action.payload);
+        if (!info) return;
+        state.name = info.user.name;
+        state.username = info.user.username;
+        state.avatar = info.user.avatar;
+        state.email = info.user.email;
       })
       .addCase(rehydrateUser.rejected, (state, action) => {
         state.loading = false;
