@@ -1,58 +1,56 @@
 import React from 'react'
-import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, Wallet, Target, Handshake } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { useDispatch } from 'react-redux'
+import { NavLink, useLocation } from 'react-router-dom'
+import { Plus } from 'lucide-react'
+import { openAdd } from '@/store/uiSlice'
+import type { AppDispatch } from '@/store/store'
+import { NAV_ITEMS, addTypeFor, type NavItem } from './navItems'
 
-interface NavTab {
-    to: string
-    label: string
-    icon: LucideIcon
-}
-
-// Top-level app sections — each tab lands on its own page.
-const TABS: NavTab[] = [
-    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/expense-tracker', label: 'Expenses', icon: Wallet },
-    { to: '/goals-tracker', label: 'Goals', icon: Target },
-    { to: '/iou-tracker', label: 'IOU', icon: Handshake },
-]
+const Tab: React.FC<{ item: NavItem }> = ({ item: { to, label, icon: Icon } }) => (
+  <NavLink to={to} className="flex flex-1 flex-col items-center justify-center gap-1 active:opacity-70">
+    {({ isActive }) => (
+      <>
+        <Icon
+          className={`h-6 w-6 ${isActive ? 'fill-primary/15 text-primary' : 'text-muted-foreground'}`}
+          strokeWidth={isActive ? 2.3 : 1.9}
+        />
+        <span className={`text-[11px] leading-none ${isActive ? 'font-bold text-primary' : 'font-medium text-muted-foreground'}`}>
+          {label}
+        </span>
+      </>
+    )}
+  </NavLink>
+)
 
 /**
- * Mobile-only bottom tab bar (hidden on md+, where the top navbar handles things).
- * Visibility is decided by the parent — this just renders the bar when mounted.
+ * Phone tab bar with Add in the middle, where the thumb already is. Add opens
+ * on the type that matches the section being viewed.
  */
 const BottomNav: React.FC = () => {
-    return (
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-card border-t border-border">
-            <div className="flex items-stretch justify-around h-16 max-w-lg mx-auto">
-                {TABS.map(({ to, label, icon: Icon }) => (
-                    <NavLink
-                        key={to}
-                        to={to}
-                        className="flex-1 flex flex-col items-center justify-center gap-1 transition-colors"
-                    >
-                        {({ isActive }) => (
-                            <>
-                                <Icon
-                                    className={`w-[22px] h-[22px] ${isActive ? 'text-primary' : 'text-muted-foreground'}`}
-                                    strokeWidth={isActive ? 2.4 : 2}
-                                />
-                                <span
-                                    className={`text-[10px] leading-none ${
-                                        isActive
-                                            ? 'text-primary font-semibold'
-                                            : 'text-muted-foreground font-medium'
-                                    }`}
-                                >
-                                    {label}
-                                </span>
-                            </>
-                        )}
-                    </NavLink>
-                ))}
-            </div>
-        </nav>
-    )
+  const dispatch = useDispatch<AppDispatch>()
+  const { pathname } = useLocation()
+
+  return (
+    <nav
+      aria-label="Main"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:hidden"
+    >
+      <div className="mx-auto flex h-16 max-w-lg items-stretch px-1">
+        {NAV_ITEMS.slice(0, 2).map((item) => <Tab key={item.to} item={item} />)}
+        <div className="flex flex-1 items-center justify-center">
+          <button
+            type="button"
+            aria-label="Add"
+            onClick={() => dispatch(openAdd(addTypeFor(pathname)))}
+            className="flex h-13 w-13 items-center justify-center rounded-2xl bg-primary text-primary-foreground transition-transform active:scale-90"
+          >
+            <Plus className="h-7 w-7" strokeWidth={2.4} />
+          </button>
+        </div>
+        {NAV_ITEMS.slice(2).map((item) => <Tab key={item.to} item={item} />)}
+      </div>
+    </nav>
+  )
 }
 
 export default BottomNav

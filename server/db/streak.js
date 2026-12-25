@@ -10,22 +10,21 @@ const DAY = { format: '%Y-%m-%d', timezone: 'UTC' };
 
 /**
  * The distinct UTC day-strings on which the user took *any* action across the
- * app — expense/income logged, IOU created or updated, goal created or
- * completed. This is the raw material for the activity streak.
+ * app: expense/income logged, IOU created or updated, goal created or
+ * completed, money added to a savings goal, habit checked off. This is the raw
+ * material for the activity streak.
  *
  * Auto-logged recurring expenses/income are excluded (recurringRuleId set):
  * the app materializing a rule isn't the user "showing up", so it must not keep
  * a streak alive on its own.
- *
- * Note: per-day habit-task check-offs (Task.completedDates) are not yet counted
- * — Tasks carry no userId and would need a tasks→goals(author) join. TODO.
  */
 const getActivityDays = async (userId, since) => {
   const dayGroup = (dateExpr) => ({
     $group: { _id: { $dateToString: { ...DAY, date: dateExpr } } },
   });
 
-  const [exp, inc, iou, goal] = await Promise.all([
+  const author = new mongoose.Types.ObjectId(userId);
+  const [exp, inc, iou, goal, saved, habits] = await Promise.all([
     Expense.aggregate([
       { $match: { userId, recurringRuleId: null, createdAt: { $gte: since } } },
       dayGroup('$createdAt'),
@@ -43,16 +42,31 @@ const getActivityDays = async (userId, since) => {
       dayGroup('$dates'),
     ]),
     Goal.aggregate([
-      { $match: { author: new mongoose.Types.ObjectId(userId) } },
+      { $match: { author } },
       { $project: { dates: ['$createdAt', '$completionDate'] } },
       { $unwind: '$dates' },
       { $match: { dates: { $ne: null, $gte: since } } },
       dayGroup('$dates'),
     ]),
+    Goal.aggregate([
+      { $match: { author, 'contributions.0': { $exists: true } } },
+      { $unwind: '$contributions' },
+      { $match: { 'contributions.createdAt': { $gte: since } } },
+      dayGroup('$contributions.createdAt'),
+    ]),
+    // Tasks carry no userId, so reach them through the goals that own them
+    Goal.aggregate([
+      { $match: { author, 'tasks.0': { $exists: true } } },
+      { $lookup: { from: 'tasks', localField: 'tasks', foreignField: '_id', as: 'habit' } },
+      { $unwind: '$habit' },
+      { $unwind: '$habit.completedDates' },
+      { $match: { 'habit.completedDates': { $gte: since } } },
+      dayGroup('$habit.completedDates'),
+    ]),
   ]);
 
   const days = new Set();
-  for (const rows of [exp, inc, iou, goal]) {
+  for (const rows of [exp, inc, iou, goal, saved, habits]) {
     for (const r of rows) if (r._id) days.add(r._id);
   }
   return days;

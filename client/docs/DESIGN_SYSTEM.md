@@ -44,7 +44,7 @@ Adopted in the dashboard redesign (2026-04-12) and expense-tracker redesign (202
 | Token | Use ONLY for |
 |---|---|
 | `--success` | Income amounts, positive balance, on-pace cue, owed-to-you |
-| `--error` | Expense amounts, overspent state, you-owe |
+| `--error` | Overspent state, you-owe, errors |
 | `--warning` | Budget watch chip (≥70% used, <100%) |
 | `--primary` | Interactive: progress bar fills, CTAs, edit/add icons, active nav |
 | `--primary-lite` | Branded icon backgrounds (e.g. wallet icon on its tile) |
@@ -108,25 +108,12 @@ Label changes per action: "Allocate?", "Delete?", "Save?", "Set?", "Update?". Al
 
 | Purpose | Font Family | Usage |
 |---------|-------------|-------|
-| **Body** | `Inter` | All body text, paragraphs, labels |
-| **Headings** | `Manrope` | h1-h6, titles, card headers |
-| **Decorative** | `Kalam` | Handwritten style (sparingly) |
+| **Everything** | `Wanted Sans Std` | One variable file, weights 400 to 1000. Tabular figures, so amounts line up |
+| **Currency symbols** | `Tracero Currency` | A small file for signs Wanted Sans lacks (৳), so they look the same on every phone |
+| **Decorative** | `Kalam` | Handwritten notes on the landing page only |
 
-### CSS Variables
-```css
---font-sans: "Inter", system-ui, -apple-system, sans-serif;
---font-heading: "Manrope", "Inter", sans-serif;
---font-handwriting: "Kalam", cursive;
-```
+All self-hosted in `client/public/fonts`.
 
-### Usage
-```jsx
-// Headings automatically use Manrope
-<h1 className="text-4xl font-bold">Heading</h1>
-
-// Body text uses Inter by default
-<p className="text-base">Body text</p>
-```
 
 ---
 
@@ -138,7 +125,7 @@ Label changes per action: "Allocate?", "Delete?", "Save?", "Set?", "Update?". Al
 |------|-----|----------|-------|
 | **Primary** | `#6366F1` | `indigo-500` | Main actions, links, primary buttons |
 | **Primary Lite** | `#EEF2FF` | `indigo-50` | Light backgrounds, hover states |
-| **Secondary** | `#14B8A6` | `teal-500` | Supporting elements, success accents |
+| **Secondary** | `#0F766E` | `teal-700` | Supporting elements, success accents |
 | **Secondary Lite** | `#CCFBF1` | `teal-100` | Light teal backgrounds |
 | **Accent** | `#7C3AED` | `violet-600` | Highlights, CTAs, hover states |
 
@@ -159,17 +146,19 @@ Label changes per action: "Allocate?", "Delete?", "Save?", "Set?", "Update?". Al
 
 | Name | Hex | Tailwind | Usage |
 |------|-----|----------|-------|
-| **Success** | `#10B981` | `emerald-500` | Goal tracker, positive states |
+| **Success** | `#047857` | `emerald-700` | Income, owed to you |
 | **Success Lite** | `#D1FAE5` | `emerald-100` | Success backgrounds |
-| **Error** | `#EF4444` | `red-500` | Errors, IOU tracker accent |
+| **Error** | `#DC2626` | `red-600` | Errors, over budget, you owe |
 | **Error Lite** | `#FEE2E2` | `red-100` | Error backgrounds |
-| **Warning** | `#F59E0B` | `amber-500` | Warnings, alerts |
+| **Warning** | `#B45309` | `amber-700` | Overdue, behind |
 | **Info** | `#0EA5E9` | `sky-500` | Information, tips |
+
+Light mode uses the darker steps so small amounts and labels stay readable on white. Dark mode keeps the 400 steps.
 
 ### Chart Colors
 ```css
---chart-1: #F97316;  /* orange-500 */
---chart-2: #06B6D4;  /* cyan-500 */
+--chart-1: #6366F1;  /* indigo-500, spending */
+--chart-2: #0D9488;  /* teal-600, income */
 --chart-3: #8B5CF6;  /* violet-500 */
 --chart-4: #10B981;  /* emerald-500 */
 --chart-5: #EC4899;  /* pink-500 */
@@ -529,20 +518,57 @@ className="px-4 sm:px-8 lg:px-16"
 
 ## Feature-Specific Colors
 
-### Goal Tracker
-- Primary: `success` (#10B981 - emerald)
-- Background: `success-x100` (#D1FAE5)
-- Icon background: `bg-success/10`
+Each tracker has one accent, used for its hero panel, progress bars and links.
 
-### Expense Tracker
-- Primary: `primary` (#6366F1 - indigo)
-- Background: `primary-lite` (#EEF2FF)
-- Icon background: `bg-primary/10`
+| Tracker | Accent | Hero panel |
+|---|---|---|
+| Expenses and Home | `primary` (indigo) | `bg-panel-money` |
+| Goals | `accent` (violet) | `bg-panel-goals` |
+| IOUs | `secondary` (teal) | `bg-panel-iou` |
 
-### IOU Tracker
-- Primary: `error` (#EF4444 - red)
-- Background: `error-x100` (#FEE2E2)
-- Icon background: `bg-error/10`
+Hero panels are solid, with white text and one key number.
+
+---
+
+## App Building Blocks
+
+Signed-in screens are built from `client/src/components/app/`. Reach for these before writing new markup.
+
+| Piece | Use for |
+|---|---|
+| `HeroPanel`, `HeroStats` | The key number at the top of a screen and up to three supporting ones |
+| `AppSheet` | Every sheet: bottom sheet on phones, centered dialog from `md` up |
+| `Segmented` | Switching between a few views |
+| `Panel`, `SectionTitle`, `PageHeader` | Page structure |
+| `EmptyState`, `LoadError` | Nothing yet, or a failed load with a retry |
+| `ConfirmBox` | Confirming inside the sheet that asked, instead of a second dialog |
+| `styles.ts` | Shared classes for fields, buttons and chips |
+
+`feature-component/add/AmountLayout` is the frame for every amount: number on top, details in the middle, keypad and button at the bottom. Everything is added through one sheet, opened with `openAdd('expense')` (or `'income'`, `'goal'`, `'iou'`).
+
+Data lives in hooks (`useMonth`, `useGoals`, `useIous`, `useRecurring`, `useTransactions`, `useProfile`) and the maths in plain functions under `utils/`, so both move to React Native unchanged. After a change, dispatch `dataChanged()` and every open screen refreshes.
+
+---
+
+## Desktop Layout
+
+The phone layout comes first and stays as it is. Wide screens add to it with `lg:` and `xl:` classes.
+
+- **Navigation:** tab bar on phones, top bar from `md`, sidebar (`common-components/Sidebar.tsx`) from `xl`.
+- **Width:** every signed-in page uses `pageShell` from `components/app/styles.ts`.
+- **Hero picture:** `HeroPanel` takes an `aside`, shown from `lg`. Each screen has its own: `SpendCurve` on Expenses, `GoalJars` on Goals, `BalanceBars` on IOUs. Home draws the month as a chart. Leave it out when there is nothing to draw.
+- **Search in Expenses:** a sheet below `lg`, a field above the list from `lg` (`/` jumps to it, Esc clears it). Both use `useRecordSearch` and `SearchResults`. Show every category at once, never in a row that scrolls sideways.
+- **List and detail:** on IOUs the chosen person opens beside the list from `lg`, and in a sheet below that.
+
+---
+
+## Behaviour Shared Across Screens
+
+- **Budget numbers** come from `budgetPace` and `billsStillDue` in `utils/budget.ts`. "Left to spend" always keeps back the repeating bills still due this month, and says how much.
+- **Saving money entries** goes through `useTransactions`. It gives every entry an id, so a retry saves once, and keeps the entry on the device (`utils/outbox.ts`) when there's no connection.
+- **Offline** is shown by one strip under the navbar (`common-components/SyncBar.tsx`). Screens show their last loaded numbers (`utils/readCache.ts`), not an error.
+- **Type or paste** reads text on the device (`utils/quickText.ts`). It always shows what it understood before anything is saved. New words for categories go in `CATEGORY_WORDS`.
+- `public/sw.js` keeps the app's files for offline use. Bump the name in `CACHE` if its rules change.
 
 ---
 
@@ -560,4 +586,4 @@ This system applies to both the web (this codebase) and the planned React Native
 
 ---
 
-*Last updated: 2026-04-22 — added Color Budget rule, Typography Scale, Button Scale, Confirm Cluster, and cross-platform note after dashboard + expense-tracker redesigns.*
+*Last updated: 2026-12-25*

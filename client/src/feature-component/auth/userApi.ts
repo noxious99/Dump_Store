@@ -4,28 +4,19 @@ import type { LoginPayload, SignupPayload, User, ApiResponse } from "@/types/use
 export const loginApi = async (
   payload: LoginPayload
 ): Promise<ApiResponse<User>> => {
-  try {
-    const res = await axiosInstance.post<ApiResponse<User>>(
-      "/v1/user/login",
-      payload
-    );
-    return res.data;
-  } catch (error: any) {
-    return error?.msg || "Something went wrong during login"
-  }
+  const res = await axiosInstance.post<ApiResponse<User>>("/v1/user/login", payload);
+  return res.data;
 };
 
 export const signupApi = async (
   payload: SignupPayload
 ): Promise<ApiResponse<User>> => {
-  try {
-    const res = await axiosInstance.post<ApiResponse<User>>(
-      "/v1/user/register",
-      payload
-    );
-    console.log("33333: ", res)
-    return res.data;
-  } catch (error: any) {
-    return error?.msg || "Something went wrong during signup"
-  }
-}
+  const res = await axiosInstance.post<ApiResponse<User>>("/v1/user/register", payload);
+  return res.data;
+};
+
+/** Swap a still-valid session for a fresh one, so active users stay signed in. */
+export const refreshSessionApi = async (): Promise<{ success: boolean; token: string }> => {
+  const res = await axiosInstance.post("/v1/user/session");
+  return res.data;
+};

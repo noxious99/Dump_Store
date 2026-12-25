@@ -4,8 +4,8 @@ const Task = require("../Schemas/goal/taskSchema");
 
 // ── Goal ─────────────────────────────────────────────────
 
-const insertGoal = async ({ title, userId, category, targetDate }) => {
-    return Goal.create({ title, author: userId, category, targetDate });
+const insertGoal = async ({ userId, ...data }) => {
+    return Goal.create({ ...data, author: userId });
 };
 
 const findGoalsByUserId = async (userId) => {
@@ -29,8 +29,40 @@ const updateGoalForUser = async (goalId, userId, updateData) => {
     ).populate('tasks').lean();
 };
 
+// Tasks live in their own collection, so they go with the goal
 const deleteGoalForUser = async (goalId, userId) => {
-    return Goal.findOneAndDelete({ _id: goalId, author: userId });
+    const goal = await Goal.findOneAndDelete({ _id: goalId, author: userId });
+    if (goal) await Task.deleteMany({ goalId: goal._id });
+    return goal;
+};
+
+
+// ── Contributions & steps (embedded) ─────────────────────
+
+const pushContribution = async (goalId, userId, contribution) => {
+    return updateGoalForUser(goalId, userId, { $push: { contributions: contribution } });
+};
+
+const pullContribution = async (goalId, userId, contributionId) => {
+    return updateGoalForUser(goalId, userId, { $pull: { contributions: { _id: contributionId } } });
+};
+
+const pushStep = async (goalId, userId, title) => {
+    return updateGoalForUser(goalId, userId, { $push: { steps: { title } } });
+};
+
+const updateStep = async (goalId, userId, stepId, updates) => {
+    const set = {};
+    for (const [key, value] of Object.entries(updates)) set[`steps.$.${key}`] = value;
+    return Goal.findOneAndUpdate(
+        { _id: goalId, author: userId, 'steps._id': stepId },
+        { $set: set },
+        { new: true, runValidators: true }
+    ).populate('tasks').lean();
+};
+
+const pullStep = async (goalId, userId, stepId) => {
+    return updateGoalForUser(goalId, userId, { $pull: { steps: { _id: stepId } } });
 };
 
 
@@ -73,6 +105,11 @@ module.exports = {
     findGoalByIdForUser,
     updateGoalForUser,
     deleteGoalForUser,
+    pushContribution,
+    pullContribution,
+    pushStep,
+    updateStep,
+    pullStep,
     insertTask,
     findTaskByIdForUser,
     findTasksByGoalForUser,

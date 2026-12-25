@@ -1,172 +1,165 @@
 import React from 'react'
-import Ring from './Ring'
+import moment from 'moment'
+import { ChevronRight } from 'lucide-react'
+import HeroPanel, { HeroStats } from '@/components/app/HeroPanel'
 import { useCurrency } from '@/hooks/useCurrency'
-
-// Compact money for the tight 52px ring: 9900 → "9.9k", 10000 → "10k",
-// 1.2m → "1.2m". Keeps large nets from overflowing the circle.
-const fmtCompact = (n: number): string => {
-  const abs = Math.abs(n)
-  if (abs >= 1_000_000) return `${(abs / 1_000_000).toFixed(1)}m`
-  if (abs >= 10_000) return `${Math.round(abs / 1000)}k`
-  if (abs >= 1000) return `${(abs / 1000).toFixed(1)}k`
-  return abs.toLocaleString()
-}
+import type { BudgetPace } from '@/utils/budget'
+import { fmtRound, fmtShort } from '@/utils/money'
+import type { CarryOverBudget } from '@/types/expenseTracker'
 
 interface DailyPulseProps {
-  // Budget — shows daily allowance (different from the monthly card below)
-  dailyBudget: number     // budgetLeft / daysLeft — what you can spend per day
-  budgetLeft: number      // monthly remaining — shown as subtitle context
-  budgetTotal: number
-  budgetPct: number       // used to decide ring fill and overspend state
-  daysLeft: number
-  // Goals — shows aggregate progress (cards below show per-goal breakdown)
-  milestoneDone: number
-  milestoneTotal: number
-  milestonePct: number
-  // IOU — shows net (card below shows you-owe / owed-to-you split + people)
+  pace: BudgetPace
+  /** Spending per day of this month, index 0 = the 1st. */
+  days: number[]
+  habitsDone: number
+  habitsTotal: number
   iouNet: number
-  iouPending: number
+  carryOver?: CarryOverBudget | null
+  onCopyBudget: () => void
+  onSetBudget: () => void
+  onCheckPrice: () => void
+  onOpenBills: () => void
   isLoading: boolean
 }
 
-const DailyPulse: React.FC<DailyPulseProps> = ({
-  dailyBudget,
-  budgetLeft,
-  budgetTotal,
-  budgetPct,
-  daysLeft,
-  milestoneDone,
-  milestoneTotal,
-  milestonePct,
-  iouNet,
-  iouPending,
-  isLoading,
-}) => {
+/**
+ * Each day's spending as a tick, today brightest, days to come as dots. With
+ * room to spare it becomes a full chart: the daily share as a line, and the
+ * amount on hover.
+ */
+const MonthTrace: React.FC<{ days: number[]; perDay: number }> = ({ days, perDay }) => {
   const { symbol } = useCurrency()
-  // Color rule: primary always, error ONLY when over budget
-  const budgetRingColor = budgetPct >= 100 ? 'var(--error)' : 'var(--primary)'
-  const isOverBudget = budgetPct >= 100
-  // How far past the monthly budget (budgetLeft goes negative once over).
-  const overspend = Math.max(0, -budgetLeft)
-
-  if (isLoading) {
-    return (
-      <div className="bg-card border border-border rounded-2xl p-4 mb-3">
-        <div className="flex items-center gap-1.5 mb-3.5">
-          <div className="w-1.5 h-1.5 rounded-full bg-border" />
-          <div className="skeleton h-2.5 w-20 rounded" />
-        </div>
-        <div className="grid grid-cols-3 gap-2">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="bg-grey-x100 rounded-xl p-3 flex flex-col items-center gap-2">
-              <div className="skeleton w-[52px] h-[52px] rounded-full" />
-              <div className="skeleton h-2.5 w-14 rounded" />
-              <div className="skeleton h-3 w-12 rounded" />
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
+  const today = moment().date()
+  const spentDays = days.slice(0, today).filter((n) => n > 0)
+  const average = spentDays.length ? spentDays.reduce((a, b) => a + b, 0) / spentDays.length : 0
+  // One rent day would flatten all the others, so tall days stop at the top
+  const ceiling = (perDay || average) * 2.5 || 1
 
   return (
-    <div className="bg-card border border-border rounded-2xl p-4 mb-3">
-      {/* Header */}
-      <div className="flex items-center gap-1.5 mb-3.5">
-        <div className="w-1.5 h-1.5 rounded-full bg-primary" />
-        <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">
-          Today's pulse
-        </span>
+    // An empty month has nothing to chart; the row of ticks is enough on a phone
+    <div className={`mt-5 lg:flex-1 lg:flex-col ${spentDays.length > 0 || perDay > 0 ? 'lg:flex' : 'lg:hidden'}`}>
+      <div className="relative h-12 lg:h-auto lg:min-h-32 lg:flex-1">
+        {perDay > 0 && (
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 hidden border-t border-dashed border-white/45 lg:block" style={{ bottom: `${(perDay / ceiling) * 100}%` }} />
+        )}
+        <div
+          role="img"
+          aria-label={`Spending on each day of ${moment().format('MMMM')} so far`}
+          className="absolute inset-0 flex items-end gap-[3px] lg:gap-1.5"
+        >
+          {days.map((amount, i) => {
+            const day = i + 1
+            if (day > today) return <span key={day} className="h-1 flex-1 rounded-full bg-white/20" />
+            const height = amount > 0 ? Math.max(Math.min(amount / ceiling, 1) * 100, 14) : 8
+            return (
+              <span key={day} className="group relative flex h-full flex-1 items-end">
+                <span
+                  className={`animate-grow-y w-full rounded-full lg:rounded-md ${amount > 0 ? '' : 'lg:max-h-1'} ${day === today ? 'bg-white' : 'bg-white/45 lg:transition-colors lg:group-hover:bg-white/80'}`}
+                  style={{ height: `${height}%` }}
+                />
+                {/* These stop short of their real height, so they say it */}
+                {amount > ceiling && (
+                  <span className="absolute inset-x-0 bottom-full hidden pb-1 text-center text-xs font-semibold lg:block">{symbol}{fmtShort(amount)}</span>
+                )}
+                <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-foreground px-2.5 py-1.5 text-xs text-background lg:group-hover:block">
+                  {day} {moment().format('MMM')} <span className="font-bold">{symbol}{fmtRound(amount)}</span>
+                </span>
+              </span>
+            )
+          })}
+        </div>
       </div>
-
-      <div className="grid grid-cols-3 gap-2">
-
-        {/* ── Daily Budget ──
-            Shows: daily allowance (what you can spend today)
-            Card below shows: monthly totals and progress bar
-        */}
-        <div className="bg-grey-x100 rounded-xl p-3 flex flex-col items-center gap-1.5 text-center">
-          <Ring pct={budgetPct} size={52} sw={4} strokeColor={budgetRingColor}>
-            <span className="text-[10px] font-extrabold text-foreground leading-none">
-              {budgetTotal > 0
-                ? isOverBudget ? `${symbol}0` : `${symbol}${dailyBudget}`
-                : '—'}
-            </span>
-          </Ring>
-          <div>
-            <p className="text-[11px] font-bold text-foreground">Daily limit</p>
-            {budgetTotal > 0 ? (
-              isOverBudget ? (
-                // Hero + whisper: the overspend is the one number that matters
-                // (emphasized red), with days-left as calm muted context. The
-                // ring already shows ৳0, so the text never repeats it.
-                <>
-                  <p className="text-[9px] text-error font-semibold mt-0.5 leading-tight">
-                    {symbol}{overspend.toLocaleString()} over
-                  </p>
-                  <p className="text-[9px] text-muted-foreground leading-tight">
-                    {daysLeft}d left
-                  </p>
-                </>
-              ) : (
-                <p className="text-[9px] text-muted-foreground mt-0.5 leading-tight">
-                  {symbol}{Math.max(0, budgetLeft).toLocaleString()} left · {daysLeft}d
-                </p>
-              )
-            ) : (
-              <p className="text-[9px] text-muted-foreground mt-0.5 leading-tight">
-                Budget not set
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* ── Goals Aggregate ──
-            Shows: overall milestone % across ALL goals
-            Card below shows: per-goal rings with individual breakdowns
-        */}
-        <div className="bg-grey-x100 rounded-xl p-3 flex flex-col items-center gap-1.5 text-center">
-          <Ring pct={milestonePct} size={52} sw={4} strokeColor="var(--primary)">
-            <span className="text-[10px] font-extrabold text-foreground leading-none">
-              {milestoneTotal > 0 ? `${milestonePct}%` : '—'}
-            </span>
-          </Ring>
-          <div>
-            <p className="text-[11px] font-bold text-foreground">Progress</p>
-            <p className="text-[9px] text-muted-foreground mt-0.5 leading-tight">
-              {milestoneTotal > 0
-                ? `${milestoneDone} of ${milestoneTotal} done`
-                : 'No active goals'}
-            </p>
-          </div>
-        </div>
-
-        {/* ── IOU Net ──
-            Shows: net balance at a glance
-            Card below shows: you-owe / owed-to-you split + people chips
-        */}
-        <div className="bg-grey-x100 rounded-xl p-3 flex flex-col items-center gap-1.5 text-center">
-          <div className="w-[52px] h-[52px] rounded-full bg-grey-x200 flex flex-col items-center justify-center flex-shrink-0 px-1 overflow-hidden">
-            <span
-              className="text-xs font-extrabold leading-none"
-              style={{ color: iouNet >= 0 ? 'var(--success)' : 'var(--error)' }}
-            >
-              {iouNet >= 0 ? '+' : '-'}{symbol}{fmtCompact(iouNet)}
-            </span>
-          </div>
-          <div>
-            <p className="text-[11px] font-bold text-foreground">IOUs</p>
-            <p className="text-[9px] text-muted-foreground mt-0.5 leading-tight">Net balance</p>
-            {iouPending > 0 && (
-              <p className="text-[9px] text-muted-foreground leading-tight">
-                {iouPending} pending
-              </p>
-            )}
-          </div>
-        </div>
-
+      <div className="mt-1.5 flex justify-between text-[11px] text-white/70 lg:text-xs">
+        <span>1 {moment().format('MMM')}</span>
+        {perDay > 0 && (
+          <span className="hidden items-center gap-2 text-white/85 lg:flex">
+            <span aria-hidden className="w-6 border-t border-dashed border-white/70" />
+            {symbol}{fmtRound(perDay)} a day is your plan
+          </span>
+        )}
+        <span>{days.length} {moment().format('MMM')}</span>
       </div>
     </div>
+  )
+}
+
+const heroButton = 'inline-flex h-11 items-center justify-center rounded-xl px-4 text-sm font-bold transition-colors'
+
+/** The answer to "can I spend today?", with the month behind it. */
+const DailyPulse: React.FC<DailyPulseProps> = ({
+  pace, days, habitsDone, habitsTotal, iouNet, carryOver, onCopyBudget, onSetBudget, onCheckPrice, onOpenBills, isLoading,
+}) => {
+  const { symbol } = useCurrency()
+  const money = (n: number) => `${symbol}${fmtRound(Math.abs(n))}`
+  const spentToday = days[moment().date() - 1] ?? 0
+  const isOverToday = pace.leftToday < 0
+
+  const { label, value, caption } = !pace.hasBudget
+    ? { label: 'Spent today', value: money(spentToday), caption: 'Set a budget to see what you can spend each day' }
+    : pace.isOver
+      ? { label: 'Over budget this month', value: money(pace.left), caption: `${pace.daysLeft} ${pace.daysLeft === 1 ? 'day' : 'days'} until it starts again` }
+      : pace.free === 0 && pace.heldForBills > 0
+        ? {
+            label: 'Left to spend today',
+            value: money(0),
+            caption: pace.heldForBills > pace.left
+              ? `Bills still due come to ${money(pace.heldForBills - pace.left)} more than what's left`
+              : 'What is left this month is needed for bills',
+          }
+      : isOverToday
+        ? {
+            label: "Over today's share",
+            value: money(pace.leftToday),
+            caption: pace.daysLeft > 1 ? `Keep to ${money(pace.perDayAfterToday)} a day from tomorrow and you're fine` : 'Still inside your budget for the month',
+          }
+        : {
+            label: 'Left to spend today',
+            value: money(pace.leftToday),
+            caption: spentToday > 0 ? `${money(spentToday)} spent so far today` : 'Nothing spent yet today',
+          }
+
+  return (
+    <HeroPanel
+      tone="money"
+      className="h-full"
+      label={label}
+      value={value}
+      caption={caption}
+      isLoading={isLoading}
+      corner={
+        !isLoading && pace.hasBudget && !pace.isOver && (
+          <button type="button" onClick={onCheckPrice} className="-mr-1 inline-flex h-9 items-center rounded-full bg-white/15 px-3.5 text-sm font-semibold transition-colors hover:bg-white/25">
+            Can I afford it?
+          </button>
+        )
+      }
+    >
+      {!isLoading && pace.hasBudget && !pace.isOver && pace.heldForBills > 0 && (
+        <button type="button" onClick={onOpenBills} className="mt-1 inline-flex min-h-8 items-center gap-1 text-left text-sm text-white/80 hover:text-white">
+          {money(pace.heldForBills)} kept aside for bills this month
+          <ChevronRight className="h-4 w-4 shrink-0" />
+        </button>
+      )}
+      {!isLoading && !pace.hasBudget && (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {carryOver && (
+            <button type="button" onClick={onCopyBudget} className={`${heroButton} bg-white text-panel-money hover:bg-white/90`}>
+              Use last budget, {money(carryOver.amount)}
+            </button>
+          )}
+          <button type="button" onClick={onSetBudget} className={`${heroButton} ${carryOver ? 'bg-white/15 hover:bg-white/25' : 'bg-white text-panel-money hover:bg-white/90'}`}>
+            {carryOver ? 'Set another' : 'Set a monthly budget'}
+          </button>
+        </div>
+      )}
+      <MonthTrace days={days} perDay={pace.hasBudget ? (pace.left + days.reduce((a, b) => a + b, 0)) / pace.daysInMonth : 0} />
+      <HeroStats
+        items={[
+          { label: 'Habits today', value: habitsTotal ? `${habitsDone} of ${habitsTotal}` : 'None due' },
+          { label: iouNet < 0 ? 'You owe overall' : "You're owed overall", value: money(iouNet) },
+        ]}
+      />
+    </HeroPanel>
   )
 }
 

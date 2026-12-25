@@ -1,23 +1,6 @@
 // Shared domain types for the dashboard feature.
 // Component prop interfaces stay co-located with their component files.
 
-export interface GoalProgress {
-  pct: number
-  tasksTotal: number
-  tasksStarted: number
-}
-
-export interface Goal {
-  _id: string
-  title: string
-  category?: 'longTerm' | 'shortTerm'
-  isCompleted: boolean
-  targetDate: string
-  completionDate?: string | null
-  createdAt?: string
-  progress: GoalProgress
-}
-
 export interface TopCategory {
   name: string
   amount: number

@@ -40,9 +40,11 @@ const Signin: React.FC = () => {
     const formSchema = z.object({
         email: z
             .string()
-            .email({ message: "Please enter a valid email address." }),
+            .trim()
+            .min(1, { message: "Enter your email or username." }),
         password: z
             .string()
+            .min(1, { message: "Enter your password." })
     })
 
     const form = useForm<z.infer<typeof formSchema>>({
@@ -59,12 +61,10 @@ const Signin: React.FC = () => {
             password: values.password,
         };
         setIsLoading(true)
-        const res: any = await dispatch(loginUser(payload));
-        if (res.error) {
-            let errorMsg = res.payload
-            setLoginFailedMessage(errorMsg)
-        } else {
-            setLoginFailedMessage("")
+        setLoginFailedMessage("")
+        const result = await dispatch(loginUser(payload));
+        if (loginUser.rejected.match(result)) {
+            setLoginFailedMessage(typeof result.payload === "string" ? result.payload : "Couldn't sign you in. Try again")
         }
         setIsLoading(false)
     }
@@ -87,13 +87,13 @@ const Signin: React.FC = () => {
                             Sign in to your account
                         </CardTitle>
                         <CardDescription className='text-muted-foreground'>
-                            Enter your credentials to access your account
+                            Use your email or username
                         </CardDescription>
                     </CardHeader>
 
                     <CardContent>
                         <Form {...form}>
-                            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+                            <form id="signin-form" onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
                                 {/* Email */}
                                 <FormField
                                     control={form.control}
@@ -102,11 +102,13 @@ const Signin: React.FC = () => {
                                         <FormItem>
                                             <FormLabel className="text-foreground font-medium flex items-center gap-2">
                                                 <MdOutlineEmail className="text-muted-foreground" />
-                                                Email
+                                                Email or username
                                             </FormLabel>
                                             <FormControl>
                                                 <Input
-                                                    type="email"
+                                                    type="text"
+                                                    autoComplete="username"
+                                                    autoCapitalize="none"
                                                     placeholder="your@email.com"
                                                     className='h-12 bg-muted border-border focus:border-primary focus:ring-2 focus:ring-primary/20 rounded-lg'
                                                     {...field}
@@ -131,12 +133,14 @@ const Signin: React.FC = () => {
                                                 <div className="relative">
                                                     <Input
                                                         type={showPassword ? "text" : "password"}
+                                                        autoComplete="current-password"
                                                         placeholder="Enter your password"
                                                         className='h-12 bg-muted border-border focus:border-primary focus:ring-2 focus:ring-primary/20 rounded-lg pr-12'
                                                         {...field}
                                                     />
                                                     <button
                                                         type="button"
+                                                        aria-label={showPassword ? "Hide password" : "Show password"}
                                                         onClick={() => setShowPassword(!showPassword)}
                                                         className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                                                     >
@@ -163,7 +167,7 @@ const Signin: React.FC = () => {
 
                     <CardFooter className="flex-col gap-4 pt-2">
                         {loginFailedMessage && (
-                            <div className='w-full p-3 rounded-lg bg-error/10 border border-error/20 text-error text-sm font-medium text-center'>
+                            <div role="alert" className='w-full p-3 rounded-lg bg-error/10 border border-error/20 text-error text-sm font-medium text-center'>
                                 {loginFailedMessage}
                             </div>
                         )}
@@ -171,7 +175,7 @@ const Signin: React.FC = () => {
                         <Button
                             type="submit"
                             className="w-full h-12 text-base font-semibold bg-primary hover:bg-accent rounded-lg shadow-md transition-all duration-200"
-                            onClick={form.handleSubmit(onSubmit)}
+                            form="signin-form"
                             disabled={isLoading}
                         >
                             {isLoading ? (
@@ -184,19 +188,6 @@ const Signin: React.FC = () => {
                             )}
                         </Button>
 
-                        <div className="flex items-center gap-4 w-full">
-                            <div className="flex-1 h-px bg-border" />
-                            <span className="text-sm text-muted-foreground">or</span>
-                            <div className="flex-1 h-px bg-border" />
-                        </div>
-
-                        <Button
-                            variant="outline"
-                            className="w-full h-12 text-base font-medium border-2 border-border hover:bg-muted rounded-lg"
-                            disabled
-                        >
-                            Sign in with Google
-                        </Button>
 
                         <p className='mt-4 text-sm text-muted-foreground'>
                             Don't have an account?{' '}

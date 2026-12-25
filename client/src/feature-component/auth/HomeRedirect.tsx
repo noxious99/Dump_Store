@@ -1,8 +1,9 @@
-import React from 'react'
+import React, { lazy } from 'react'
 import { useSelector } from 'react-redux'
 import { selectUser } from './userSlice'
 import { Navigate } from 'react-router-dom'
-import Home from '@/pages/Home-Page'
+
+const Home = lazy(() => import('@/pages/Home-Page'))
 
 const HomeRedirect: React.FC = () => {
     const user = useSelector(selectUser)

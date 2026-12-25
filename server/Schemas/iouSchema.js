@@ -41,6 +41,15 @@ const iouSchema = new Schema({
         default: 0,
         min: 0,
     },
+    // Every repayment, oldest first. IOUs settled before this existed only
+    // carry the running amountPaid.
+    payments: {
+        type: [{
+            amount: { type: Number, required: true },
+            paidOn: { type: Date, default: Date.now },
+        }],
+        default: [],
+    },
     currency: {
         type: String,
         default: 'USD',

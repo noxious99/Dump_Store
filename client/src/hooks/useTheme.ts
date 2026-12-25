@@ -3,6 +3,8 @@ import { useEffect, useState, useCallback } from 'react'
 type Theme = 'light' | 'dark' | 'system'
 
 const STORAGE_KEY = 'tracero-theme'
+// Keeps every component using the hook in step when one of them changes it
+const CHANGE_EVENT = 'tracero-theme-change'
 
 function getSystemTheme(): 'light' | 'dark' {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
@@ -11,6 +13,9 @@ function getSystemTheme(): 'light' | 'dark' {
 function applyTheme(theme: Theme) {
     const resolved = theme === 'system' ? getSystemTheme() : theme
     document.documentElement.classList.toggle('dark', resolved === 'dark')
+    // Colors the phone's status bar to match the page
+    const canvas = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim()
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', canvas)
 }
 
 export function useTheme() {
@@ -23,6 +28,13 @@ export function useTheme() {
         setThemeState(newTheme)
         localStorage.setItem(STORAGE_KEY, newTheme)
         applyTheme(newTheme)
+        window.dispatchEvent(new CustomEvent<Theme>(CHANGE_EVENT, { detail: newTheme }))
+    }, [])
+
+    useEffect(() => {
+        const onChange = (e: Event) => setThemeState((e as CustomEvent<Theme>).detail)
+        window.addEventListener(CHANGE_EVENT, onChange)
+        return () => window.removeEventListener(CHANGE_EVENT, onChange)
     }, [])
 
     const toggleTheme = useCallback(() => {

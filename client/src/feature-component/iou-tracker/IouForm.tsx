@@ -1,201 +1,139 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import moment from 'moment'
-import { Loader2 } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
+import Segmented from '@/components/app/Segmented'
+import { Field } from '@/components/app/bits'
+import { fieldClass, textButton } from '@/components/app/styles'
+import AmountLayout from '@/feature-component/add/AmountLayout'
+import DateField, { pastPresets } from '@/feature-component/add/DateField'
+import PersonPicker from '@/feature-component/add/PersonPicker'
 import { useCurrency } from '@/hooks/useCurrency'
-import type { Iou, IouType, IouPayload } from '@/types/iou'
+import { evaluateAmount } from '@/utils/amount'
+import { errorMessage } from '@/utils/apiError'
+import { DAY_FORMAT, dayKey, todayKey } from '@/utils/dates'
+import type { Iou, IouPayload, IouType } from '@/types/iou'
 
 interface IouFormProps {
   /** When provided, the form edits this IOU; otherwise it creates a new one. */
   iou?: Iou | null
-  /** Throws on failure so the form stays put; resolves on success. */
-  onSubmit: (payload: IouPayload) => Promise<void> | void
-  /** Called after a successful submit (e.g. to close the host sheet). */
-  onSuccess?: () => void
-  /** Re-seed the fields whenever this flips (host opens). */
-  resetKey?: unknown
+  /** Names used before, for one-tap picking. */
+  people: string[]
+  /** Throws on failure so the form stays put. */
+  onSubmit: (payload: IouPayload) => Promise<void>
 }
 
-/**
- * The new-IOU / edit-IOU fields, with no sheet/dialog chrome of its own.
- * Hosted by IouFormSheet (standalone) and by the dashboard QuickAddSheet.
- */
-const IouForm: React.FC<IouFormProps> = ({ iou, onSubmit, onSuccess, resetKey }) => {
-  const { currency, symbol } = useCurrency()
+const DIRECTIONS: { value: IouType; label: string }[] = [
+  { value: 'lent', label: 'I lent' },
+  { value: 'borrowed', label: 'I borrowed' },
+]
 
-  const [type, setType] = useState<IouType>('lent')
-  const [name, setName] = useState('')
-  const [phone, setPhone] = useState('')
-  const [amount, setAmount] = useState('')
-  const [transactionDate, setTransactionDate] = useState('')
-  const [expectedPaybackDate, setExpectedPaybackDate] = useState('')
-  const [note, setNote] = useState('')
+const IouForm: React.FC<IouFormProps> = ({ iou, people, onSubmit }) => {
+  const { currency } = useCurrency()
+  const [type, setType] = useState<IouType>(iou?.type ?? 'lent')
+  const [amount, setAmount] = useState(iou ? String(iou.amount) : '')
+  const [name, setName] = useState(iou?.counterpartyName ?? '')
+  const [phone, setPhone] = useState(iou?.counterpartyPhone ?? '')
+  const [note, setNote] = useState(iou?.note ?? '')
+  const [date, setDate] = useState(iou ? dayKey(iou.transactionDate) : todayKey())
+  const [paybackDate, setPaybackDate] = useState(iou?.expectedPaybackDate ? dayKey(iou.expectedPaybackDate) : '')
+  const [showMore, setShowMore] = useState(Boolean(iou))
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [isBusy, setIsBusy] = useState(false)
 
-  useEffect(() => {
-    setError('')
-    setBusy(false)
-    setType(iou?.type ?? 'lent')
-    setName(iou?.counterpartyName ?? '')
-    setPhone(iou?.counterpartyPhone ?? '')
-    setAmount(iou ? String(iou.amount) : '')
-    setTransactionDate(moment(iou?.transactionDate ?? undefined).format('YYYY-MM-DD'))
-    setExpectedPaybackDate(
-      iou?.expectedPaybackDate ? moment(iou.expectedPaybackDate).format('YYYY-MM-DD') : ''
-    )
-    setNote(iou?.note ?? '')
-  }, [iou, resetKey])
+  const isLent = type === 'lent'
+  const inDays = (n: number) => moment().add(n, 'days').format(DAY_FORMAT)
 
   const handleSubmit = async () => {
     setError('')
-    const amt = Number(amount)
-    if (!name.trim()) return setError('Who is this with?')
-    if (Number.isNaN(amt) || amt <= 0) return setError('Enter an amount greater than 0')
-
-    const payload: IouPayload = {
-      counterpartyName: name.trim(),
-      counterpartyPhone: phone.trim() || undefined,
-      type,
-      amount: amt,
-      currency,
-      transactionDate: transactionDate || undefined,
-      expectedPaybackDate: expectedPaybackDate || null,
-      note: note.trim() || undefined,
-    }
-
-    setBusy(true)
+    const total = evaluateAmount(amount) ?? 0
+    if (total <= 0) return setError('Enter an amount first')
+    if (!name) return setError(isLent ? 'Who did you lend it to?' : 'Who did you borrow it from?')
+    setIsBusy(true)
     try {
-      await onSubmit(payload)
-      onSuccess?.()
+      await onSubmit({
+        counterpartyName: name,
+        // Sent even when empty on edit, so clearing a field sticks
+        counterpartyPhone: phone.trim() || (iou ? '' : undefined),
+        type,
+        amount: total,
+        currency,
+        transactionDate: date,
+        expectedPaybackDate: paybackDate || null,
+        note: note.trim() || (iou ? '' : undefined),
+      })
+    } catch (err) {
+      setError(errorMessage(err, "Couldn't save the IOU"))
     } finally {
-      setBusy(false)
+      setIsBusy(false)
     }
   }
 
   return (
-    <div className="space-y-4">
-      {error && (
-        <div className="text-xs font-medium text-error bg-error/5 border border-error/20 rounded-lg px-3 py-2">
-          {error}
-        </div>
-      )}
-
-      {/* Direction */}
-      <div className="grid grid-cols-2 gap-2">
-        {(['lent', 'borrowed'] as IouType[]).map((t) => {
-          const selected = type === t
-          return (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setType(t)}
-              aria-pressed={selected}
-              className={`rounded-lg px-3 py-2.5 text-left transition-colors ${
-                selected
-                  ? 'bg-primary/5 ring-2 ring-primary'
-                  : 'bg-grey-x100 hover:bg-grey-x200'
-              }`}
-            >
-              <p className="text-sm font-semibold text-foreground">
-                {t === 'lent' ? 'I lent' : 'I borrowed'}
-              </p>
-              <p className="text-[10px] text-muted-foreground">
-                {t === 'lent' ? 'They owe me' : 'I owe them'}
-              </p>
-            </button>
-          )
-        })}
-      </div>
-
-      <div>
-        <label className="block text-xs font-semibold text-muted-foreground mb-1">
-          Person
-        </label>
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Name"
-          className="w-full h-11 px-3 text-sm rounded-lg bg-card border border-border focus:outline-none focus:border-primary text-foreground"
-        />
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
+    <AmountLayout
+      top={<Segmented label="Direction" options={DIRECTIONS} value={type} onChange={setType} />}
+      value={amount}
+      onChange={(value) => {
+        setAmount(value)
+        setError('')
+      }}
+      amountLabel={isLent ? 'Amount you lent' : 'Amount you borrowed'}
+      submitLabel={iou ? 'Save changes' : 'Add IOU'}
+      onSubmit={handleSubmit}
+      isBusy={isBusy}
+      error={error}
+      autoFocus={!iou}
+    >
+      <div className="space-y-4">
         <div>
-          <label className="block text-xs font-semibold text-muted-foreground mb-1">
-            Amount ({symbol})
-          </label>
-          <input
-            type="number"
-            min="0"
-            inputMode="decimal"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            placeholder="0"
-            className="w-full h-11 px-3 text-sm rounded-lg bg-card border border-border focus:outline-none focus:border-primary text-foreground"
+          <p className="mb-1.5 text-xs font-semibold text-muted-foreground">{isLent ? 'To' : 'From'}</p>
+          <PersonPicker
+            people={people}
+            selected={name ? [name] : []}
+            onToggle={(picked) => {
+              setName((current) => (current === picked ? '' : picked))
+              setError('')
+            }}
           />
         </div>
-        <div>
-          <label className="block text-xs font-semibold text-muted-foreground mb-1">
-            Phone (optional)
-          </label>
-          <input
-            type="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="—"
-            className="w-full h-11 px-3 text-sm rounded-lg bg-card border border-border focus:outline-none focus:border-primary text-foreground"
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-xs font-semibold text-muted-foreground mb-1">
-            Date
-          </label>
-          <input
-            type="date"
-            value={transactionDate}
-            onChange={(e) => setTransactionDate(e.target.value)}
-            className="w-full h-11 px-3 text-sm rounded-lg bg-card border border-border focus:outline-none focus:border-primary text-foreground"
-          />
-        </div>
-        <div>
-          <label className="block text-xs font-semibold text-muted-foreground mb-1">
-            Payback by (optional)
-          </label>
-          <input
-            type="date"
-            value={expectedPaybackDate}
-            onChange={(e) => setExpectedPaybackDate(e.target.value)}
-            className="w-full h-11 px-3 text-sm rounded-lg bg-card border border-border focus:outline-none focus:border-primary text-foreground"
-          />
-        </div>
-      </div>
-
-      <div>
-        <label className="block text-xs font-semibold text-muted-foreground mb-1">
-          Note (optional)
-        </label>
         <input
           type="text"
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="What's it for?"
-          className="w-full h-11 px-3 text-sm rounded-lg bg-card border border-border focus:outline-none focus:border-primary text-foreground"
+          placeholder="What was it for?"
+          aria-label="Note"
+          className={fieldClass}
         />
+        <div>
+          <p className="mb-1.5 text-xs font-semibold text-muted-foreground">Payback by</p>
+          <DateField
+            label="Payback by"
+            value={paybackDate}
+            onChange={setPaybackDate}
+            presets={[
+              { label: 'No date', value: '' },
+              { label: '1 week', value: inDays(7) },
+              { label: '1 month', value: inDays(30) },
+            ]}
+          />
+        </div>
+        {showMore ? (
+          <>
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-muted-foreground">{isLent ? 'Lent on' : 'Borrowed on'}</p>
+              <DateField label="Date" value={date} onChange={setDate} presets={pastPresets()} max={todayKey()} />
+            </div>
+            <Field label="Phone" optional>
+              <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="For reminders" className={fieldClass} />
+            </Field>
+          </>
+        ) : (
+          <button type="button" onClick={() => setShowMore(true)} className={textButton}>
+            Date and phone
+            <ChevronDown className="h-4 w-4" />
+          </button>
+        )}
       </div>
-
-      <button
-        onClick={handleSubmit}
-        disabled={busy}
-        className="w-full h-11 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-accent disabled:opacity-50 flex items-center justify-center gap-2"
-      >
-        {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-        {iou ? 'Save changes' : 'Add IOU'}
-      </button>
-    </div>
+    </AmountLayout>
   )
 }
 

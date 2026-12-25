@@ -111,6 +111,26 @@ const nextOccurrence = (frequency, anchorDay, fromDate, daysOfWeek) => {
     return new Date(Date.UTC(y, m, Math.min(anchorDay, daysInTarget), 12, 0, 0));
 };
 
+// The next run on or after tomorrow that lands on the rule's own day. Used when
+// a rule is resumed or moved: nextOccurrence only steps forward from a date
+// that is already on the schedule.
+const nextRunFromToday = (frequency, anchorDay, daysOfWeek) => {
+    const now = new Date();
+    const todayNoon = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12));
+    if (frequency === 'weekly') {
+        const ahead = (anchorDay - todayNoon.getUTCDay() + 7) % 7 || 7;
+        return new Date(todayNoon.getTime() + ahead * DAY_MS);
+    }
+    if (frequency === 'monthly') {
+        const y = todayNoon.getUTCFullYear();
+        const m = todayNoon.getUTCMonth();
+        const daysInMonth = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+        const thisMonth = new Date(Date.UTC(y, m, Math.min(anchorDay, daysInMonth), 12));
+        if (thisMonth > todayNoon) return thisMonth;
+    }
+    return nextOccurrence(frequency, anchorDay, todayNoon, daysOfWeek);
+};
+
 // Generous cap: fully materializes normal gaps (weekly/biweekly app opens of
 // a daily rule) so totals aren't chronically understated. It only truncates
 // pathological absences, and the dropped count is surfaced to the client.
@@ -157,15 +177,20 @@ const materializeDueRecurring = async (userId) => {
             skipped += occurrences.length - toInsert.length;
 
             for (const when of toInsert) {
-                if (rule.kind === 'expense') {
-                    await expenseRepository.insertExpense(
-                        rule.userId, rule.amount, rule.categoryId, rule.note, when, rule._id
-                    );
-                } else {
-                    await expenseRepository.insertIncome(
-                        rule.userId, rule.amount, rule.source, rule.note,
-                        { createdAt: when, recurringRuleId: rule._id }
-                    );
+                try {
+                    if (rule.kind === 'expense') {
+                        await expenseRepository.insertExpense(
+                            rule.userId, rule.amount, rule.categoryId, rule.note, when, rule._id
+                        );
+                    } else {
+                        await expenseRepository.insertIncome(
+                            rule.userId, rule.amount, rule.source, rule.note,
+                            { createdAt: when, recurringRuleId: rule._id }
+                        );
+                    }
+                } catch (error) {
+                    await expenseRepository.releaseRecurringRun(rule._id, next, when);
+                    throw error;
                 }
                 materialized += 1;
             }
@@ -191,7 +216,7 @@ const createRecurringRule = async (userId, { kind, amount, categoryId, source, n
     }
 
     if (kind === 'expense') {
-        const category = await expenseRepository.findCategoryById(categoryId);
+        const category = await expenseRepository.findCategoryById(userId, categoryId);
         if (!category) throw new Error('Category not found');
     } else if (!source) {
         throw new Error('Source is required for recurring income');
@@ -243,7 +268,16 @@ const updateRecurringRule = async (userId, ruleId, { amount, note, isActive, anc
         updateData.amount = amount;
     }
     if (note !== undefined) updateData.note = note;
-    if (anchorDay !== undefined) updateData.anchorDay = anchorDay;
+    if (anchorDay !== undefined) {
+        const day = Number(anchorDay);
+        const valid = Number.isInteger(day) && (
+            rule.frequency === 'monthly' ? day >= 1 && day <= 31
+            : rule.frequency === 'weekly' ? day >= 0 && day <= 6
+            : false
+        );
+        if (!valid) throw new Error('Pick a valid day');
+        updateData.anchorDay = day;
+    }
     if (isActive !== undefined) updateData.isActive = isActive;
 
     if (Object.keys(updateData).length === 0) throw new Error('Nothing to update');
@@ -252,8 +286,8 @@ const updateRecurringRule = async (userId, ruleId, { amount, note, isActive, anc
     // paused stretch — restart the pointer from now.
     const resuming = isActive === true && !rule.isActive;
     if (resuming || anchorDay !== undefined) {
-        const effectiveAnchor = anchorDay !== undefined ? anchorDay : rule.anchorDay;
-        updateData.nextRunDate = nextOccurrence(rule.frequency, effectiveAnchor, new Date(), rule.daysOfWeek);
+        const effectiveAnchor = updateData.anchorDay ?? rule.anchorDay;
+        updateData.nextRunDate = nextRunFromToday(rule.frequency, effectiveAnchor, rule.daysOfWeek);
     }
 
     const updated = await expenseRepository.updateRecurringRuleById(userId, ruleId, updateData);
@@ -285,16 +319,30 @@ const detectRecurringCandidate = async (userId, categoryId, amount) => {
 
 // ── Expense CRUD ─────────────────────────────────────────
 
-const addExpense = async (userId, amount, categoryId, note, date) => {
-    const category = await expenseRepository.findCategoryById(categoryId);
+/** Insert, or hand back the copy an earlier try already saved. */
+const saveOnce = async (insert, findExisting) => {
+    try {
+        return { record: await insert(), isDuplicate: false };
+    } catch (error) {
+        const existing = error.code === 11000 ? await findExisting() : null;
+        if (!existing) throw error;
+        return { record: existing, isDuplicate: true };
+    }
+};
+
+const addExpense = async (userId, amount, categoryId, note, date, clientId) => {
+    const category = await expenseRepository.findCategoryById(userId, categoryId);
     if (!category) throw new Error('Category not found');
 
-    const expense = await expenseRepository.insertExpense(userId, amount, categoryId, note, date);
+    const { record: expense, isDuplicate } = await saveOnce(
+        () => expenseRepository.insertExpense(userId, amount, categoryId, note, date, undefined, clientId),
+        () => expenseRepository.findExpenseByClientId(userId, clientId)
+    );
 
     // Suggest "make it automatic?" only for current-dated logs; a failed
     // check must never fail the save itself.
     let recurringSuggestion = false;
-    if (!date) {
+    if (!date && !isDuplicate) {
         try {
             recurringSuggestion = await detectRecurringCandidate(userId, categoryId, amount);
         } catch (error) {
@@ -309,7 +357,8 @@ const addExpense = async (userId, amount, categoryId, note, date) => {
         date: expense.date,
         category: { _id: category._id, name: category.name },
         createdAt: expense.createdAt,
-        recurringSuggestion
+        recurringSuggestion,
+        isDuplicate
     };
 };
 
@@ -325,7 +374,7 @@ const updateExpense = async (userId, expenseId, { amount, note, categoryId, date
     if (note !== undefined) updateData.note = note;
     if (date !== undefined) updateData.date = date;
     if (categoryId !== undefined) {
-        const category = await expenseRepository.findCategoryById(categoryId);
+        const category = await expenseRepository.findCategoryById(userId, categoryId);
         if (!category) throw new Error('Category not found');
         updateData.categoryId = categoryId;
     }
@@ -338,11 +387,16 @@ const updateExpense = async (userId, expenseId, { amount, note, categoryId, date
 
 // ── Income CRUD ──────────────────────────────────────────
 
-const addIncome = async (userId, amount, source, note) => {
-    return expenseRepository.insertIncome(userId, amount, source, note);
+const addIncome = async (userId, amount, source, note, date, clientId) => {
+    const extra = { ...(date ? { createdAt: date } : {}), ...(clientId ? { clientId } : {}) };
+    const { record, isDuplicate } = await saveOnce(
+        () => expenseRepository.insertIncome(userId, amount, source, note, extra),
+        () => expenseRepository.findIncomeByClientId(userId, clientId)
+    );
+    return { ...record.toObject(), isDuplicate };
 };
 
-const updateIncome = async (userId, incomeId, { amount, source, note }) => {
+const updateIncome = async (userId, incomeId, { amount, source, note, date }) => {
     const updateData = {};
     if (amount !== undefined) {
         if (isNaN(amount) || amount <= 0) throw new Error('Amount must be greater than 0');
@@ -353,6 +407,7 @@ const updateIncome = async (userId, incomeId, { amount, source, note }) => {
         updateData.source = source;
     }
     if (note !== undefined) updateData.note = note;
+    if (date !== undefined) updateData.createdAt = date;
     if (Object.keys(updateData).length === 0) throw new Error('Nothing to update');
 
     const updated = await expenseRepository.updateIncomeById(userId, incomeId, updateData);
@@ -382,6 +437,39 @@ const addMonthlyBudget = async (userId, amount, alertThreshold) => {
 
     const newBudget = await expenseRepository.insertMonthlyBudget(budgetData);
     return { newBudget };
+};
+
+// The budget a new month can be started from: the latest one set before it.
+const getCarryOverBudget = async (userId, startOfMonth) => {
+    const previous = await expenseRepository.findLatestBudgetBefore(userId, startOfMonth);
+    if (!previous) return null;
+    const allocations = await expenseRepository.findBudgetAllocationsByBudgetId(previous._id);
+    return {
+        amount: previous.amount,
+        month: previous.month,
+        year: previous.year,
+        allocationCount: allocations.length,
+    };
+};
+
+/** Start this month from the last budget, category limits included. */
+const copyLastBudget = async (userId) => {
+    const { startOfMonth } = getMonthBoundaries(new Date());
+    const previous = await expenseRepository.findLatestBudgetBefore(userId, startOfMonth);
+    if (!previous) throw new Error('No earlier budget to copy');
+
+    const { newBudget } = await addMonthlyBudget(userId, previous.amount, previous.alertThreshold);
+    const allocations = await expenseRepository.findBudgetAllocationsByBudgetId(previous._id);
+    const rows = allocations
+        .filter((a) => a.categoryId)
+        .map((a) => ({
+            userId,
+            budgetId: newBudget._id,
+            categoryId: a.categoryId._id,
+            allocatedAmount: a.allocatedAmount,
+        }));
+    if (rows.length > 0) await expenseRepository.insertBudgetAllocations(rows);
+    return { newBudget, allocationCount: rows.length };
 };
 
 const getMonthlyBudget = async (userId, month, year) => {
@@ -497,6 +585,13 @@ const updateAllocatedCategory = async (userId, budgetId, categoryId, amount) => 
 
 // ── Aggregated Views ─────────────────────────────────────
 
+// Only the live month can be started from an older budget
+const carryOverFor = async (userId, startOfMonth, budget) => {
+    const isCurrentMonth = getMonthBoundaries(new Date()).startOfMonth.getTime() === startOfMonth.getTime();
+    if (!isCurrentMonth || budget?._id) return null;
+    return getCarryOverBudget(userId, startOfMonth);
+};
+
 const getExpenseDetailsOfMonth = async (userId, startOfMonth, endOfMonth) => {
     // Lazy materialization: due recurring records spring into existence on read
     const recurring = await materializeDueRecurring(userId);
@@ -510,7 +605,8 @@ const getExpenseDetailsOfMonth = async (userId, startOfMonth, endOfMonth) => {
         getCurrentMonthBudget(userId, startOfMonth)
     ]);
 
-    return { totalSpend, totalIncome, topCategory, expenseRecords, incomeRecords, monthlyBudget, recurring };
+    const carryOverBudget = await carryOverFor(userId, startOfMonth, monthlyBudget);
+    return { totalSpend, totalIncome, topCategory, expenseRecords, incomeRecords, monthlyBudget, carryOverBudget, recurring };
 };
 
 const getDashboardSummary = async (userId, startOfMonth, endOfMonth) => {
@@ -523,7 +619,8 @@ const getDashboardSummary = async (userId, startOfMonth, endOfMonth) => {
         getCurrentMonthBudget(userId, startOfMonth)
     ]);
 
-    return { totalSpend, totalIncome, topCategory, budget };
+    const carryOverBudget = await carryOverFor(userId, startOfMonth, budget);
+    return { totalSpend, totalIncome, topCategory, budget, carryOverBudget };
 };
 
 
@@ -682,8 +779,8 @@ const buildInsights = (ctx) => {
                 : ` Your upcoming bills already use up what's left, so go easy on extras.`;
             out.push({ id: 'forecast', tone: 'warn', icon: 'gauge', score: 100, text });
         } else {
-            let text = `Nice pace. You're on track for about ${money(projected)} this month, ${money(-diff)} under budget.`;
-            if (safePerDay > 0 && daysLeft > 0) text += ` That's about ${money(safePerDay)} a day left to spend.`;
+            // No per-day figure here: the app already shows one, worked out with today included
+            const text = `You're on track for about ${money(projected)} this month, ${money(-diff)} under budget.`;
             out.push({ id: 'forecast', tone: 'good', icon: 'gauge', score: 70, text });
         }
     }
@@ -968,8 +1065,91 @@ const getInsightExtras = async (userId) => {
 
 // ── Category ─────────────────────────────────────────────
 
-const getCategoryList = async () => {
-    return expenseRepository.findDefaultCategories();
+const MAX_CUSTOM_CATEGORIES = 20;
+
+const getCategoryList = async (userId) => {
+    return expenseRepository.findCategoriesForUser(userId);
+};
+
+const createCategory = async (userId, rawName) => {
+    const name = String(rawName || '').trim().replace(/\s+/g, ' ');
+    if (!name) throw new Error('Give the category a name');
+    if (name.length > 24) throw new Error('Keep the name under 24 characters');
+
+    const existing = await expenseRepository.findCategoriesForUser(userId);
+    if (existing.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+        throw new Error('You already have a category with that name');
+    }
+    if (existing.filter((c) => !c.isDefault).length >= MAX_CUSTOM_CATEGORIES) {
+        throw new Error(`You can have up to ${MAX_CUSTOM_CATEGORIES} categories of your own`);
+    }
+    const category = await expenseRepository.insertCategory(userId, name);
+    return { _id: category._id, name: category.name, isDefault: false };
+};
+
+/** Delete a custom category; its records move to Miscellaneous, none are lost. */
+const deleteCategory = async (userId, categoryId) => {
+    const category = await expenseRepository.findCategoryById(userId, categoryId);
+    if (!category || category.isDefault || String(category.userId) !== String(userId)) {
+        throw new Error('Category not found');
+    }
+    const fallback = await expenseRepository.findDefaultCategoryByName('miscellaneous');
+    if (!fallback) throw new Error('Could not move its records, so nothing was deleted');
+    await expenseRepository.reassignCategory(userId, category._id, fallback._id);
+    await expenseRepository.deleteCategoryForUser(userId, category._id);
+    return { message: 'Deleted successfully', movedTo: fallback.name };
+};
+
+
+// ── Search ───────────────────────────────────────────────
+
+const SEARCH_LIMIT = 60;
+const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Find records across every month. Text matches the note, the category or
+ * source name, and the exact amount when it reads as a number.
+ */
+const searchRecords = async (userId, { q, categoryId }) => {
+    const text = String(q || '').trim().slice(0, 60);
+    if (!text && !categoryId) return { expenses: [], incomes: [], spendTotal: 0, incomeTotal: 0, count: 0, limited: false };
+
+    const categories = await expenseRepository.findCategoriesForUser(userId);
+    const expenseMatch = { userId };
+    const incomeMatch = { userId };
+    if (categoryId) {
+        const category = categories.find((c) => String(c._id) === categoryId);
+        if (!category) throw new Error('Category not found');
+        expenseMatch.categoryId = category._id;
+    }
+    if (text) {
+        const regex = new RegExp(escapeRegex(text), 'i');
+        const amount = Number(text.replace(/,/g, ''));
+        const byAmount = Number.isFinite(amount) ? [{ amount }] : [];
+        expenseMatch.$or = [
+            { note: regex },
+            { categoryId: { $in: categories.filter((c) => regex.test(c.name)).map((c) => c._id) } },
+            ...byAmount,
+        ];
+        incomeMatch.$or = [{ note: regex }, { source: regex }, ...byAmount];
+    }
+
+    const empty = [{ rows: [], summary: [] }];
+    const [[expenses], [incomes]] = await Promise.all([
+        expenseRepository.searchExpenses(expenseMatch, SEARCH_LIMIT),
+        // A category only applies to spending
+        categoryId ? empty : expenseRepository.searchIncome(incomeMatch, SEARCH_LIMIT),
+    ]);
+    const spend = expenses.summary[0] || { total: 0, count: 0 };
+    const income = incomes.summary[0] || { total: 0, count: 0 };
+    return {
+        expenses: expenses.rows,
+        incomes: incomes.rows,
+        spendTotal: spend.total,
+        incomeTotal: income.total,
+        count: spend.count + income.count,
+        limited: spend.count > SEARCH_LIMIT || income.count > SEARCH_LIMIT,
+    };
 };
 
 
@@ -981,6 +1161,7 @@ module.exports = {
     updateIncome,
     deleteIncome,
     addMonthlyBudget,
+    copyLastBudget,
     getMonthlyBudget,
     updateMonthlyBudget,
     getBudgetBreakdown,
@@ -991,6 +1172,9 @@ module.exports = {
     getAnalytics,
     getInsightExtras,
     getCategoryList,
+    createCategory,
+    deleteCategory,
+    searchRecords,
     createRecurringRule,
     getRecurringRules,
     updateRecurringRule,

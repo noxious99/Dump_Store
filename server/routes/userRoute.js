@@ -25,6 +25,10 @@ router.put("/password", auth, userController.updatePasswordHandler);
 router.post("/password/forgot", authController.forgotPassword);
 router.post("/password/reset", authController.resetPassword);
 
+// Account & session
+router.post("/session", auth, userController.refreshSessionHandler);
+router.delete("/account", auth, userController.deleteAccountHandler);
+
 // Auth verification
 router.get("/auth", auth, async (req, res) => {
   try {

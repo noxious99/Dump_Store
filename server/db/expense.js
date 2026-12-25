@@ -3,12 +3,16 @@ const { Expense, Income, MonthlyBudget, BudgetAllocation, Category, RecurringRul
 
 // ── Expense ──────────────────────────────────────────────
 
-const insertExpense = async (userId, amount, categoryId, note, date, recurringRuleId) => {
+const insertExpense = async (userId, amount, categoryId, note, date, recurringRuleId, clientId) => {
     const data = { userId, amount, categoryId, note };
+    if (clientId) data.clientId = clientId;
     if (date) data.date = date;
     if (recurringRuleId) data.recurringRuleId = recurringRuleId;
     return Expense.create(data);
 };
+
+const findExpenseByClientId = async (userId, clientId) => Expense.findOne({ userId, clientId });
+const findIncomeByClientId = async (userId, clientId) => Income.findOne({ userId, clientId });
 
 const deleteExpenseById = async (userId, expenseId) => {
     return Expense.findOneAndDelete({ userId, _id: expenseId });
@@ -37,12 +41,17 @@ const findIncomeRecordsInRange = async (userId, start, end) => {
         .select('_id amount source note createdAt recurringRuleId');
 };
 
-const updateIncomeById = async (userId, incomeId, updateData) => {
-    return Income.findOneAndUpdate(
+// createdAt doubles as the income date. Mongoose treats it as immutable and
+// drops it from updates, so a date change goes through the driver directly.
+const updateIncomeById = async (userId, incomeId, { createdAt, ...updateData }) => {
+    const updated = await Income.findOneAndUpdate(
         { userId, _id: incomeId },
         { $set: updateData },
         { new: true, runValidators: true }
     );
+    if (!updated || !createdAt) return updated;
+    await Income.collection.updateOne({ _id: updated._id }, { $set: { createdAt } });
+    return Income.findById(updated._id);
 };
 
 const deleteIncomeById = async (userId, incomeId) => {
@@ -75,6 +84,15 @@ const claimRecurringRun = async (ruleId, expectedNextRunDate, newNextRunDate) =>
         { _id: ruleId, nextRunDate: expectedNextRunDate },
         { $set: { nextRunDate: newNextRunDate } },
         { new: false }
+    );
+};
+
+// Put the pointer back after a failed insert so the missed run is retried on
+// the next read. Conditional on our own claim still being the latest one.
+const releaseRecurringRun = async (ruleId, claimedNextRunDate, retryFrom) => {
+    return RecurringRule.updateOne(
+        { _id: ruleId, nextRunDate: claimedNextRunDate },
+        { $set: { nextRunDate: retryFrom } }
     );
 };
 
@@ -122,6 +140,16 @@ const findMonthlyBudget = async (userId, month, year) => {
     return MonthlyBudget.findOne({ userId, month, year });
 };
 
+// Most recent budget set before the given moment, for carrying it forward.
+// Month names don't sort, so creation order stands in for calendar order.
+const findLatestBudgetBefore = async (userId, before) => {
+    return MonthlyBudget.findOne({ userId, createdAt: { $lt: before } }).sort({ createdAt: -1 });
+};
+
+const insertBudgetAllocations = async (rows) => {
+    return BudgetAllocation.insertMany(rows);
+};
+
 const findBudgetById = async (budgetId) => {
     return MonthlyBudget.findById(budgetId);
 };
@@ -161,12 +189,72 @@ const updateBudgetAllocation = async (userId, budgetId, categoryId, allocatedAmo
 
 // ── Category ─────────────────────────────────────────────
 
-const findCategoryById = async (categoryId) => {
-    return Category.findById(categoryId).select('name');
+// A category the user may log against: a default one or their own
+const findCategoryById = async (userId, categoryId) => {
+    return Category.findOne({
+        _id: categoryId,
+        $or: [{ isDefault: true }, { userId: null }, { userId }],
+    }).select('name isDefault userId');
 };
 
-const findDefaultCategories = async () => {
-    return Category.find({ isDefault: true }).select('_id name');
+const findCategoriesForUser = async (userId) => {
+    return Category.find({ $or: [{ isDefault: true }, { userId }] })
+        .select('_id name isDefault')
+        .sort({ isDefault: -1, createdAt: 1 });
+};
+
+const insertCategory = async (userId, name) => {
+    return Category.create({ name, userId, isDefault: false });
+};
+
+const deleteCategoryForUser = async (userId, categoryId) => {
+    return Category.findOneAndDelete({ _id: categoryId, userId, isDefault: false });
+};
+
+const findDefaultCategoryByName = async (name) => {
+    return Category.findOne({ name, isDefault: true }).select('_id name');
+};
+
+// Move everything filed under one category to another before it is deleted
+const reassignCategory = async (userId, fromId, toId) => {
+    await Promise.all([
+        Expense.updateMany({ userId, categoryId: fromId }, { $set: { categoryId: toId } }),
+        RecurringRule.updateMany({ userId, categoryId: fromId }, { $set: { categoryId: toId } }),
+        BudgetAllocation.deleteMany({ userId, categoryId: fromId }),
+    ]);
+};
+
+
+// ── Search ───────────────────────────────────────────────
+
+const searchExpenses = async (match, limit) => {
+    return Expense.aggregate([
+        { $match: match },
+        { $facet: {
+            rows: [
+                { $sort: { date: -1, createdAt: -1 } },
+                { $limit: limit },
+                { $lookup: { from: 'categories', localField: 'categoryId', foreignField: '_id', as: 'category' } },
+                { $unwind: { path: '$category', preserveNullAndEmptyArrays: true } },
+                { $project: { amount: 1, note: 1, date: 1, createdAt: 1, recurringRuleId: 1, 'category._id': 1, 'category.name': 1 } },
+            ],
+            summary: [{ $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }],
+        } },
+    ]);
+};
+
+const searchIncome = async (match, limit) => {
+    return Income.aggregate([
+        { $match: match },
+        { $facet: {
+            rows: [
+                { $sort: { createdAt: -1 } },
+                { $limit: limit },
+                { $project: { amount: 1, source: 1, note: 1, createdAt: 1, recurringRuleId: 1 } },
+            ],
+            summary: [{ $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }],
+        } },
+    ]);
 };
 
 // Resolve a category by name, preferring an existing default or the user's own;
@@ -184,6 +272,8 @@ const findOrCreateCategory = async (userId, name) => {
 
 module.exports = {
     insertExpense,
+    findExpenseByClientId,
+    findIncomeByClientId,
     deleteExpenseById,
     updateExpenseById,
     insertIncome,
@@ -195,12 +285,15 @@ module.exports = {
     findRecurringRuleById,
     findDueRecurringRules,
     claimRecurringRun,
+    releaseRecurringRun,
     updateRecurringRuleById,
     deleteRecurringRuleById,
     findActiveRecurringRuleMatch,
     findSimilarExpenseInRange,
     insertMonthlyBudget,
     findMonthlyBudget,
+    findLatestBudgetBefore,
+    insertBudgetAllocations,
     findBudgetById,
     updateMonthlyBudget,
     insertBudgetAllocation,
@@ -208,6 +301,12 @@ module.exports = {
     findBudgetAllocationsByBudgetId,
     updateBudgetAllocation,
     findCategoryById,
-    findDefaultCategories,
+    findCategoriesForUser,
+    insertCategory,
+    deleteCategoryForUser,
+    findDefaultCategoryByName,
+    reassignCategory,
+    searchExpenses,
+    searchIncome,
     findOrCreateCategory,
 };

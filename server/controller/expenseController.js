@@ -1,5 +1,20 @@
 const expenseService = require('../services/expenseServices');
+const splitService = require('../services/splitService');
 const { getMonthBoundaries } = require('../utils/utils-function');
+
+
+// The client sends the user's own calendar day, which can already be "tomorrow"
+// in UTC (up to +14h), so the future check allows for that offset.
+const MAX_TZ_OFFSET_MS = 14 * 60 * 60 * 1000;
+const parsePastDate = (value) => {
+    const date = new Date(value);
+    if (isNaN(date)) throw new Error('Invalid date format');
+    if (date.getTime() > Date.now() + MAX_TZ_OFFSET_MS) throw new Error('Date cannot be in the future');
+    return date;
+};
+
+// Only short plain strings, so nothing else can reach the query
+const parseClientId = (value) => (typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : undefined);
 
 
 // ── Expense ──────────────────────────────────────────────
@@ -12,6 +27,7 @@ const { getMonthBoundaries } = require('../utils/utils-function');
 const addExpenseHandler = async (req, res) => {
     try {
         const { amount, categoryId, note, date } = req.body;
+        const clientId = parseClientId(req.body.clientId);
         if (!amount || !categoryId) {
             return res.status(400).json({ msg: 'Please fill in all fields' });
         }
@@ -19,19 +35,9 @@ const addExpenseHandler = async (req, res) => {
             return res.status(400).json({ msg: 'Amount must be greater than 0' });
         }
 
-        // Validate date if provided (must not be in the future)
-        let expenseDate;
-        if (date) {
-            expenseDate = new Date(date);
-            if (isNaN(expenseDate)) {
-                return res.status(400).json({ msg: 'Invalid date format' });
-            }
-            if (expenseDate > new Date()) {
-                return res.status(400).json({ msg: 'Date cannot be in the future' });
-            }
-        }
+        const expenseDate = date ? parsePastDate(date) : undefined;
 
-        const result = await expenseService.addExpense(req.user.id, amount, categoryId, note, expenseDate);
+        const result = await expenseService.addExpense(req.user.id, amount, categoryId, note, expenseDate, clientId);
         return res.status(201).json(result);
     } catch (error) {
         return res.status(400).json({ msg: error.message });
@@ -53,16 +59,7 @@ const updateExpenseHandler = async (req, res) => {
             return res.status(400).json({ msg: 'Amount must be greater than 0' });
         }
 
-        let expenseDate;
-        if (date !== undefined) {
-            expenseDate = new Date(date);
-            if (isNaN(expenseDate)) {
-                return res.status(400).json({ msg: 'Invalid date format' });
-            }
-            if (expenseDate > new Date()) {
-                return res.status(400).json({ msg: 'Date cannot be in the future' });
-            }
-        }
+        const expenseDate = date !== undefined ? parsePastDate(date) : undefined;
 
         const result = await expenseService.updateExpense(req.user.id, req.params.id, {
             amount, note, categoryId, date: expenseDate
@@ -97,7 +94,7 @@ const deleteExpenseHandler = async (req, res) => {
  */
 const addIncomeHandler = async (req, res) => {
     try {
-        const { amount, source, note } = req.body;
+        const { amount, source, note, date } = req.body;
         if (!amount || !source) {
             return res.status(400).json({ msg: 'Please fill in all fields' });
         }
@@ -105,10 +102,12 @@ const addIncomeHandler = async (req, res) => {
             return res.status(400).json({ msg: 'Amount must be greater than 0' });
         }
 
-        const result = await expenseService.addIncome(req.user.id, amount, source, note);
+        const result = await expenseService.addIncome(
+            req.user.id, amount, source, note, date ? parsePastDate(date) : undefined, parseClientId(req.body.clientId)
+        );
         return res.status(201).json(result);
     } catch (error) {
-        return res.status(500).json({ msg: error.message });
+        return res.status(400).json({ msg: error.message });
     }
 };
 
@@ -120,8 +119,10 @@ const addIncomeHandler = async (req, res) => {
  */
 const updateIncomeHandler = async (req, res) => {
     try {
-        const { amount, source, note } = req.body;
-        const result = await expenseService.updateIncome(req.user.id, req.params.id, { amount, source, note });
+        const { amount, source, note, date } = req.body;
+        const result = await expenseService.updateIncome(req.user.id, req.params.id, {
+            amount, source, note, date: date ? parsePastDate(date) : undefined
+        });
         return res.status(200).json(result);
     } catch (error) {
         return res.status(error.message.includes('not found') ? 404 : 400).json({ msg: error.message });
@@ -164,6 +165,23 @@ const addMonthlyBudgetHandler = async (req, res) => {
             return res.status(409).json({ msg: "Budget already exists for this month" });
         }
         return res.status(500).json({ msg: error.message });
+    }
+};
+
+/**
+ * @desc    Start this month's budget from the last one, category limits included
+ * @route   POST /api/v1/expenses/monthly-budget/copy-last
+ * @access  Private
+ */
+const copyLastBudgetHandler = async (req, res) => {
+    try {
+        const result = await expenseService.copyLastBudget(req.user.id);
+        return res.status(201).json(result);
+    } catch (error) {
+        if (error.code === 11000 || error.message.includes('already exists')) {
+            return res.status(409).json({ msg: "Budget already exists for this month" });
+        }
+        return res.status(400).json({ msg: error.message });
     }
 };
 
@@ -411,15 +429,87 @@ const deleteRecurringRuleHandler = async (req, res) => {
  */
 const getCategoryListHandler = async (req, res) => {
     try {
-        const categories = await expenseService.getCategoryList();
+        const categories = await expenseService.getCategoryList(req.user.id);
         return res.status(200).json(categories);
     } catch (error) {
         return res.status(500).json({ msg: error.message });
     }
 };
 
+/**
+ * @desc    Create a category of the user's own
+ * @route   POST /api/v1/expenses/category
+ * @access  Private
+ */
+const createCategoryHandler = async (req, res) => {
+    try {
+        const category = await expenseService.createCategory(req.user.id, req.body.name);
+        return res.status(201).json(category);
+    } catch (error) {
+        return res.status(400).json({ msg: error.message });
+    }
+};
+
+/**
+ * @desc    Delete a custom category (its records move to Miscellaneous)
+ * @route   DELETE /api/v1/expenses/category/:id
+ * @access  Private
+ */
+const deleteCategoryHandler = async (req, res) => {
+    try {
+        const result = await expenseService.deleteCategory(req.user.id, req.params.id);
+        return res.status(200).json(result);
+    } catch (error) {
+        return res.status(error.message.includes('not found') ? 404 : 400).json({ msg: error.message });
+    }
+};
+
+
+// ── Search ───────────────────────────────────────────────
+
+/**
+ * @desc    Search expenses and income across all months
+ * @route   GET /api/v1/expenses/search?q=&categoryId=
+ * @access  Private
+ */
+const searchRecordsHandler = async (req, res) => {
+    try {
+        const { q, categoryId } = req.query;
+        const result = await expenseService.searchRecords(req.user.id, { q, categoryId });
+        return res.status(200).json(result);
+    } catch (error) {
+        return res.status(400).json({ msg: error.message });
+    }
+};
+
+
+// ── Split a bill ─────────────────────────────────────────
+
+/**
+ * @desc    Log your share of a bill and an IOU for everyone who owes you
+ * @route   POST /api/v1/expenses/split
+ * @access  Private
+ */
+const splitBillHandler = async (req, res) => {
+    try {
+        const { myShare, categoryId, note, date, people, currency } = req.body;
+        const result = await splitService.splitBill(req.user.id, {
+            myShare, categoryId, note, people, currency,
+            date: date ? parsePastDate(date) : undefined,
+        });
+        return res.status(201).json(result);
+    } catch (error) {
+        return res.status(400).json({ msg: error.message });
+    }
+};
+
 
 module.exports = {
+    splitBillHandler,
+    searchRecordsHandler,
+    createCategoryHandler,
+    deleteCategoryHandler,
+    copyLastBudgetHandler,
     addExpenseHandler,
     updateExpenseHandler,
     deleteExpenseHandler,

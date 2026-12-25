@@ -1,0 +1,25 @@
+{
+  "name": "Tracero",
+  "short_name": "Tracero",
+  "description": "Expenses, goals and IOUs in one place.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F4F5FA",
+  "theme_color": "#F4F5FA",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": {
+    "action": "/dashboard",
+    "method": "GET",
+    "params": { "text": "shared" }
+  },
+  "shortcuts": [
+    { "name": "Add expense", "url": "/dashboard?add=expense", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Add income", "url": "/dashboard?add=income", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Add IOU", "url": "/dashboard?add=iou", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

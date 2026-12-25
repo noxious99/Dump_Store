@@ -9,7 +9,7 @@ const forgotPassword = async (req, res) => {
     try {
         const user = await User.findOne({ email });
         if (!user) {
-            return res.status(400).json({ message: "User with this email dont exist!" });
+            return res.status(400).json({ message: "No account uses this email" });
         }
 
         const token = jwt.sign(

@@ -103,8 +103,8 @@ const updatePasswordHandler = async (req, res) => {
         const result = await userService.changeUserPassword(req.user.id, currentPassword, newPassword);
         return res.status(200).json(result);
     } catch (error) {
-        const status = error.message === "Current password is incorrect" ? 401 : 400;
-        res.status(status).json({ msg: error.message });
+        // 400, not 401: a mistyped password must not read as an expired session
+        res.status(400).json({ msg: error.message });
     }
 };
 
@@ -128,7 +128,36 @@ const updateAvatarHandler = async (req, res) => {
 };
 
 
+// @desc    Delete the account and all its data (needs the password)
+// @route   DELETE /api/v1/user/account
+// @access  Private
+const deleteAccountHandler = async (req, res) => {
+    try {
+        const result = await userService.deleteAccount(req.user.id, req.body?.password);
+        return res.status(200).json(result);
+    } catch (error) {
+        // 400, not 401: a mistyped password must not read as an expired session
+        res.status(400).json({ msg: error.message });
+    }
+};
+
+
+// @desc    Swap a still-valid session token for a fresh one
+// @route   POST /api/v1/user/session
+// @access  Private
+const refreshSessionHandler = async (req, res) => {
+    try {
+        const result = await userService.refreshSession(req.user.id);
+        return res.status(200).json(result);
+    } catch (error) {
+        res.status(401).json({ msg: error.message });
+    }
+};
+
+
 module.exports = {
+    deleteAccountHandler,
+    refreshSessionHandler,
     loginHandler,
     registerHandler,
     getProfileHandler,
