@@ -54,11 +54,15 @@ const UpNext: React.FC<UpNextProps> = ({ habits, items, onToggleHabit, onOpenRec
     ...items.filter((i) => i.days >= 0),
   ]
 
+  // The button takes as much room as one row, so it has to hide at least two
+  const canFold = rows.length > VISIBLE + 1
+
   return (
-    <section>
+    // Beside the panel on wide screens; a full list lines up with its bottom edge
+    <section className="lg:flex lg:h-full lg:flex-col">
       <SectionTitle>Up next</SectionTitle>
-      <Panel className="divide-y divide-border overflow-hidden">
-        {(showAll ? rows : rows.slice(0, VISIBLE)).map((row) => {
+      <Panel className={`divide-y divide-border overflow-hidden ${rows.length >= VISIBLE ? 'lg:flex lg:flex-1 lg:flex-col' : ''}`}>
+        {(showAll || !canFold ? rows : rows.slice(0, VISIBLE)).map((row) => {
           if ('task' in row) {
             return <HabitRow key={row.task._id} task={row.task} onToggle={() => onToggleHabit(row.goal, row.task)} />
           }
@@ -99,8 +103,8 @@ const UpNext: React.FC<UpNextProps> = ({ habits, items, onToggleHabit, onOpenRec
             </Link>
           )
         })}
-        {rows.length > VISIBLE && (
-          <button type="button" onClick={() => setShowAll((v) => !v)} className="h-11 w-full text-sm font-semibold text-primary hover:bg-grey-x100">
+        {canFold && (
+          <button type="button" onClick={() => setShowAll((v) => !v)} className="h-11 w-full text-sm font-semibold text-primary hover:bg-grey-x100 lg:mt-auto">
             {showAll ? 'Show less' : `Show all ${rows.length}`}
           </button>
         )}

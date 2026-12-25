@@ -4,7 +4,7 @@ import moment from 'moment'
 import { CalendarCheck, ChevronRight, Sparkles } from 'lucide-react'
 import LoadError from '@/components/app/LoadError'
 import { Panel } from '@/components/app/bits'
-import { smallButton } from '@/components/app/styles'
+import { pageShell, smallButton } from '@/components/app/styles'
 import AffordSheet from '@/feature-component/dashboard/AffordSheet'
 import ActivityList from '@/feature-component/dashboard/ActivityList'
 import DailyPulse from '@/feature-component/dashboard/DailyPulse'
@@ -119,17 +119,15 @@ const Dashboard: React.FC = () => {
   ]
   const isNew = !money.isLoading && !money.hasFailed && !goalsLoading && !details?.carryOverBudget && lastMonthSpent === 0
 
-  const upNext = (
-    <UpNext habits={habits} items={upcoming} onToggleHabit={(goal, task) => void toggleHabit(goal, task)} onOpenRecurring={() => setSheet('recurring')} />
-  )
+  const hasUpNext = habits.length > 0 || upcoming.length > 0
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-4 pb-10 pt-1 lg:space-y-6 lg:px-8 lg:pt-4">
+    <div className={pageShell}>
       <header className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           {/* Stacked, so a long name still fits beside the button on small phones */}
-          <h1 className="text-2xl font-extrabold tracking-tight lg:text-[1.75rem]">
-            {firstName && <span className="block text-sm font-medium tracking-normal text-muted-foreground">{getGreeting()}</span>}
+          <h1 className="text-2xl font-extrabold tracking-tight lg:text-[2rem] lg:tracking-[-0.03em]">
+            {firstName && <span className="block text-sm font-medium tracking-normal text-muted-foreground lg:text-base">{getGreeting()}</span>}
             <span className="block truncate capitalize">{firstName || getGreeting()}</span>
           </h1>
         </div>
@@ -143,8 +141,10 @@ const Dashboard: React.FC = () => {
         </button>
       </header>
 
-      <div className="space-y-6 lg:grid lg:grid-cols-[3fr_2fr] lg:items-start lg:gap-8 lg:space-y-0">
-        <div className="space-y-6">
+      {/* Phones read top to bottom in this order. Wide screens get rows: today and
+          what's next, the three trackers side by side, then the reading matter */}
+      <div className="space-y-6 lg:grid lg:grid-cols-6 lg:gap-5 lg:space-y-0">
+        <div className={hasUpNext ? 'lg:col-span-4' : 'lg:col-span-6'}>
           {money.hasFailed ? (
             <LoadError onRetry={money.retry} />
           ) : (
@@ -162,31 +162,31 @@ const Dashboard: React.FC = () => {
               isLoading={money.isLoading}
             />
           )}
-          {lastMonthReview}
-          {isNew && <GettingStarted userId={user.id} steps={startSteps} />}
-          {isMobile && upNext}
-          {isMobile ? (
-            <FeatureCarousel
-              slides={[
-                { key: 'expenses', label: 'Expenses', attention: pace.isOver, node: expenseCard },
-                { key: 'goals', label: 'Goals', attention: goals.some((g) => g.progress.pace === 'overdue'), node: goalsCard },
-                { key: 'iou', label: 'IOUs', attention: totals.overdue > 0, node: iouCard },
-              ]}
-            />
-          ) : (
-            <div className="space-y-4">
-              {expenseCard}
-              {goalsCard}
-              {iouCard}
-            </div>
-          )}
         </div>
-
-        <div className="space-y-6">
-          {!isMobile && upNext}
-          <SmartInsights />
-          <ActivityList items={activity} isLoading={money.isLoading} />
-        </div>
+        {(lastMonthReview || isNew) && (
+          <div className="space-y-6 lg:order-1 lg:col-span-6">
+            {lastMonthReview}
+            {isNew && <GettingStarted userId={user.id} steps={startSteps} />}
+          </div>
+        )}
+        {hasUpNext && (
+          <div className="lg:col-span-2">
+            <UpNext habits={habits} items={upcoming} onToggleHabit={(goal, task) => void toggleHabit(goal, task)} onOpenRecurring={() => setSheet('recurring')} />
+          </div>
+        )}
+        {isMobile ? (
+          <FeatureCarousel
+            slides={[
+              { key: 'expenses', label: 'Expenses', attention: pace.isOver, node: expenseCard },
+              { key: 'goals', label: 'Goals', attention: goals.some((g) => g.progress.pace === 'overdue'), node: goalsCard },
+              { key: 'iou', label: 'IOUs', attention: totals.overdue > 0, node: iouCard },
+            ]}
+          />
+        ) : (
+          [expenseCard, goalsCard, iouCard].map((card, i) => <div key={i} className="order-2 col-span-2">{card}</div>)
+        )}
+        <div className="lg:order-3 lg:col-span-3 lg:pt-3"><SmartInsights /></div>
+        <div className="lg:order-3 lg:col-span-3 lg:pt-3"><ActivityList items={activity} isLoading={money.isLoading} /></div>
       </div>
 
       <BudgetSheet

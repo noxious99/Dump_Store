@@ -4,7 +4,7 @@ import { ChevronRight } from 'lucide-react'
 import HeroPanel, { HeroStats } from '@/components/app/HeroPanel'
 import { useCurrency } from '@/hooks/useCurrency'
 import type { BudgetPace } from '@/utils/budget'
-import { fmtRound } from '@/utils/money'
+import { fmtRound, fmtShort } from '@/utils/money'
 import type { CarryOverBudget } from '@/types/expenseTracker'
 
 interface DailyPulseProps {
@@ -22,8 +22,13 @@ interface DailyPulseProps {
   isLoading: boolean
 }
 
-/** Each day's spending as a tick, today brightest, days to come as dots. */
+/**
+ * Each day's spending as a tick, today brightest, days to come as dots. With
+ * room to spare it becomes a full chart: the daily share as a line, and the
+ * amount on hover.
+ */
 const MonthTrace: React.FC<{ days: number[]; perDay: number }> = ({ days, perDay }) => {
+  const { symbol } = useCurrency()
   const today = moment().date()
   const spentDays = days.slice(0, today).filter((n) => n > 0)
   const average = spentDays.length ? spentDays.reduce((a, b) => a + b, 0) / spentDays.length : 0
@@ -31,27 +36,47 @@ const MonthTrace: React.FC<{ days: number[]; perDay: number }> = ({ days, perDay
   const ceiling = (perDay || average) * 2.5 || 1
 
   return (
-    <div className="mt-5">
-      <div
-        role="img"
-        aria-label={`Spending on each day of ${moment().format('MMMM')} so far`}
-        className="flex h-12 items-end gap-[3px]"
-      >
-        {days.map((amount, i) => {
-          const day = i + 1
-          if (day > today) return <span key={day} className="h-1 flex-1 rounded-full bg-white/20" />
-          const height = amount > 0 ? Math.max(Math.min(amount / ceiling, 1) * 100, 14) : 8
-          return (
-            <span
-              key={day}
-              className={`animate-grow-y flex-1 rounded-full ${day === today ? 'bg-white' : 'bg-white/45'}`}
-              style={{ height: `${height}%` }}
-            />
-          )
-        })}
+    // An empty month has nothing to chart; the row of ticks is enough on a phone
+    <div className={`mt-5 lg:flex-1 lg:flex-col ${spentDays.length > 0 || perDay > 0 ? 'lg:flex' : 'lg:hidden'}`}>
+      <div className="relative h-12 lg:h-auto lg:min-h-32 lg:flex-1">
+        {perDay > 0 && (
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 hidden border-t border-dashed border-white/45 lg:block" style={{ bottom: `${(perDay / ceiling) * 100}%` }} />
+        )}
+        <div
+          role="img"
+          aria-label={`Spending on each day of ${moment().format('MMMM')} so far`}
+          className="absolute inset-0 flex items-end gap-[3px] lg:gap-1.5"
+        >
+          {days.map((amount, i) => {
+            const day = i + 1
+            if (day > today) return <span key={day} className="h-1 flex-1 rounded-full bg-white/20" />
+            const height = amount > 0 ? Math.max(Math.min(amount / ceiling, 1) * 100, 14) : 8
+            return (
+              <span key={day} className="group relative flex h-full flex-1 items-end">
+                <span
+                  className={`animate-grow-y w-full rounded-full lg:rounded-md ${amount > 0 ? '' : 'lg:max-h-1'} ${day === today ? 'bg-white' : 'bg-white/45 lg:transition-colors lg:group-hover:bg-white/80'}`}
+                  style={{ height: `${height}%` }}
+                />
+                {/* These stop short of their real height, so they say it */}
+                {amount > ceiling && (
+                  <span className="absolute inset-x-0 bottom-full hidden pb-1 text-center text-xs font-semibold lg:block">{symbol}{fmtShort(amount)}</span>
+                )}
+                <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-lg bg-foreground px-2.5 py-1.5 text-xs text-background lg:group-hover:block">
+                  {day} {moment().format('MMM')} <span className="font-bold">{symbol}{fmtRound(amount)}</span>
+                </span>
+              </span>
+            )
+          })}
+        </div>
       </div>
-      <div className="mt-1.5 flex justify-between text-[11px] text-white/70">
+      <div className="mt-1.5 flex justify-between text-[11px] text-white/70 lg:text-xs">
         <span>1 {moment().format('MMM')}</span>
+        {perDay > 0 && (
+          <span className="hidden items-center gap-2 text-white/85 lg:flex">
+            <span aria-hidden className="w-6 border-t border-dashed border-white/70" />
+            {symbol}{fmtRound(perDay)} a day is your plan
+          </span>
+        )}
         <span>{days.length} {moment().format('MMM')}</span>
       </div>
     </div>
@@ -96,6 +121,7 @@ const DailyPulse: React.FC<DailyPulseProps> = ({
   return (
     <HeroPanel
       tone="money"
+      className="h-full"
       label={label}
       value={value}
       caption={caption}
