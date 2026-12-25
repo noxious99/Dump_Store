@@ -34,6 +34,19 @@ const sanitizeUser = (user) => ({
 });
 
 
+/** What the session token carries, so the client can paint before any fetch. */
+const tokenPayload = (user) => ({
+    user: {
+        id: user.id,
+        username: user.username ?? "",
+        email: user.email,
+        name: user.name ?? "",
+        avatar: user.avatar ?? "",
+        currency: user.preferences?.currency ?? "USD",
+    },
+});
+
+
 /**
  * Authenticate user and generate token
  */
@@ -48,20 +61,9 @@ const loginUser = async (identifier, password) => {
         throw new Error("Invalid Credentials");
     }
 
-    const payload = {
-        user: {
-            id: user.id,
-            username: user.username ?? "",
-            email: user.email,
-            name: user.name ?? "",
-            avatar: user.avatar ?? "",
-            currency: user.preferences?.currency ?? "USD",
-        },
-    };
-
     return {
         success: true,
-        token: generateToken(payload)
+        token: generateToken(tokenPayload(user))
     };
 };
 
@@ -101,20 +103,9 @@ const registerUser = async (username, email, password, currency) => {
     const hashedPassword = await hashPassword(password);
     const newUser = await userRepository.insertUser(username, email, avatar, hashedPassword, safeCurrency);
 
-    const payload = {
-        user: {
-            id: newUser.id,
-            username: newUser.username ?? "",
-            email: newUser.email,
-            name: newUser.name ?? "",
-            avatar: newUser.avatar ?? "",
-            currency: newUser.preferences?.currency ?? "USD",
-        },
-    };
-
     return {
         success: true,
-        token: generateToken(payload)
+        token: generateToken(tokenPayload(newUser))
     };
 };
 
@@ -130,7 +121,8 @@ const getUserInfo = async (userId) => {
 
     return {
         success: true,
-        userInfo: sanitizeUser(userInfo)
+        userInfo: sanitizeUser(userInfo),
+        counts: await userRepository.countUserRecords(userId)
     };
 };
 
@@ -279,7 +271,40 @@ const updateUserAvatar = async (userId, fileBuffer) => {
 };
 
 
+/**
+ * Permanently delete the account and everything it owns. The password is
+ * checked again because this can't be undone.
+ */
+const deleteAccount = async (userId, password) => {
+    const user = await userRepository.findUserById(userId);
+    if (!user) {
+        throw new Error("Profile not found");
+    }
+    if (!password || !(await comparePassword(user, password))) {
+        throw new Error("Current password is incorrect");
+    }
+
+    await userRepository.deleteUserData(userId);
+    return { success: true };
+};
+
+
+/**
+ * Re-issue a session token from the stored profile, so an active user stays
+ * signed in and picks up profile changes made on another device.
+ */
+const refreshSession = async (userId) => {
+    const user = await userRepository.findUserById(userId);
+    if (!user) {
+        throw new Error("Profile not found");
+    }
+    return { success: true, token: generateToken(tokenPayload(user)) };
+};
+
+
 module.exports = {
+    deleteAccount,
+    refreshSession,
     loginUser,
     registerUser,
     getUserInfo,

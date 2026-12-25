@@ -1,4 +1,10 @@
 const User = require("../Schemas/userSchema");
+const { Goal } = require("../Schemas/goal/goalSchema");
+const Task = require("../Schemas/goal/taskSchema");
+const { Expense, Income, RecurringRule, MonthlyBudget, BudgetAllocation, Category } = require("../Schemas/expenseSchema");
+const Iou = require("../Schemas/iouSchema");
+const AiInsight = require("../Schemas/aiInsightSchema");
+const ExportJob = require("../Schemas/exportJobSchema");
 
 
 /**
@@ -88,7 +94,45 @@ const updateUserById = async (userId, updateData) => {
 };
 
 
+/**
+ * Remove a user and every record they own. The user document goes last, so an
+ * interrupted run leaves an account that can still sign in and try again.
+ * @param {String} userId - User ID
+ */
+const deleteUserData = async (userId) => {
+    const goals = await Goal.find({ author: userId }).select("_id").lean();
+    await Promise.all([
+        Task.deleteMany({ goalId: { $in: goals.map((g) => g._id) } }),
+        Goal.deleteMany({ author: userId }),
+        Expense.deleteMany({ userId }),
+        Income.deleteMany({ userId }),
+        RecurringRule.deleteMany({ userId }),
+        MonthlyBudget.deleteMany({ userId }),
+        BudgetAllocation.deleteMany({ userId }),
+        Category.deleteMany({ userId, isDefault: false }),
+        Iou.deleteMany({ userId }),
+        AiInsight.deleteMany({ userId }),
+        ExportJob.deleteMany({ userId }),
+    ]);
+    await User.findByIdAndDelete(userId);
+};
+
+
+/** How much the user has recorded, for the profile page. */
+const countUserRecords = async (userId) => {
+    const [expenses, incomes, goals, ious] = await Promise.all([
+        Expense.countDocuments({ userId }),
+        Income.countDocuments({ userId }),
+        Goal.countDocuments({ author: userId }),
+        Iou.countDocuments({ userId }),
+    ]);
+    return { records: expenses + incomes, goals, ious };
+};
+
+
 module.exports = {
+    countUserRecords,
+    deleteUserData,
     insertUser,
     findUserByIdentifier,
     findUserByEmail,
