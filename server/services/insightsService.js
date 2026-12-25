@@ -72,18 +72,21 @@ const gatherSnapshot = async (userId) => {
         activeCount: activeGoals.length,
         completedCount: allGoals.filter((g) => g.isCompleted).length,
         items: activeGoals.slice(0, 5).map((g) => {
-            const tasksTotal = g.progress?.tasksTotal ?? 0;
-            const tasksDone = g.progress?.tasksStarted ?? 0;
-            const timePct = g.progress?.pct ?? 0;
-            const taskPct = tasksTotal > 0 ? Math.round((tasksDone / tasksTotal) * 100) : null;
+            const p = g.progress || {};
             return {
                 title: g.title,
+                // 'money' = savings goal, 'steps' = checklist, 'habits' = repeating,
+                // 'none' = nothing to measure yet
+                measuredIn: p.basis,
+                progressPct: p.pct ?? 0,
+                timeElapsedPct: p.timePct,
                 daysToTarget: g.targetDate ? daysBetween(now, new Date(g.targetDate).getTime()) : null,
-                timeElapsedPct: timePct,
-                tasksDone,
-                tasksTotal,
-                // True when task progress trails the timeline by a clear margin.
-                behindPace: taskPct !== null && tasksTotal > 0 && taskPct + 15 < timePct,
+                saved: p.basis === 'money' ? round(p.saved) : null,
+                stillToSave: p.basis === 'money' ? round(p.remaining) : null,
+                neededPerMonth: p.monthlyNeeded,
+                stepsDone: p.stepsDone ?? 0,
+                stepsTotal: p.stepsTotal ?? 0,
+                behindPace: p.pace === 'behind',
             };
         }),
         hasData: allGoals.length > 0,
@@ -122,7 +125,7 @@ const hashSnapshot = (s) => {
     const sig = JSON.stringify({
         spend: s.expense.spend, income: s.expense.income, budget: s.expense.budget,
         cats: s.expense.topCategories.map((c) => [c.name, c.amount]),
-        goals: s.goals.items.map((g) => [g.title, g.timeElapsedPct, g.tasksDone, g.tasksTotal]),
+        goals: s.goals.items.map((g) => [g.title, g.progressPct, g.saved, g.stepsDone, g.stepsTotal]),
         goalCounts: [s.goals.activeCount, s.goals.completedCount],
         iou: [s.iou.owedToYou, s.iou.youOwe, s.iou.pendingCount],
     });
@@ -148,7 +151,9 @@ const expenseFallback = (e) => {
     if (e.upcomingBills && e.upcomingBills.total > 0) {
         const b = e.upcomingBills;
         candidates.push({
-            text: `${money(b.total)} in recurring ${b.count === 1 ? 'bill is' : 'bills are'} due in the next 7 days — plan for it.`,
+            text: b.count === 1
+                ? `A repeating bill of ${money(b.total)} is due in the next 7 days.`
+                : `${b.count} repeating bills, ${money(b.total)} in total, are due in the next 7 days.`,
             emoji: '📅', tone: 'neutral', domain: 'expense',
         });
     }
@@ -158,7 +163,7 @@ const expenseFallback = (e) => {
     if (sp && sp.weekdayAvgPerDay > 0 && sp.weekendAvgPerDay > sp.weekdayAvgPerDay * 1.5) {
         const x = (sp.weekendAvgPerDay / sp.weekdayAvgPerDay).toFixed(1);
         candidates.push({
-            text: `Your weekend spending runs about ${x}× your weekdays — a weekend cap could help.`,
+            text: `Your weekend spending runs about ${x}× your weekdays. A weekend limit could help.`,
             emoji: '⚡', tone: 'warn', domain: 'expense',
         });
     }
@@ -169,21 +174,33 @@ const expenseFallback = (e) => {
     return candidates.slice(0, 2);
 };
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 const goalFallback = (g) => {
     if (!g.hasData) {
-        return { text: 'Set a goal to give your ambitions a deadline — it makes them stick.', emoji: '🎯', tone: 'neutral', domain: 'goals' };
+        return { text: 'Set a goal, like an amount to save or a list of steps, and track it here.', emoji: '🎯', tone: 'neutral', domain: 'goals' };
     }
     const behind = g.items.find((it) => it.behindPace);
     if (behind) {
-        return { text: `'${behind.title}' is falling behind pace — ${behind.tasksDone}/${behind.tasksTotal} tasks done. A small push helps.`, emoji: '🔥', tone: 'warn', domain: 'goals' };
+        const catchUp = behind.measuredIn === 'money' && behind.neededPerMonth
+            ? ` Saving ${money(behind.neededPerMonth)} a month gets you there on time.`
+            : behind.measuredIn === 'steps' ? ` ${behind.stepsDone} of ${behind.stepsTotal} steps are done.` : '';
+        return { text: `${behind.title} is behind schedule.${catchUp}`, emoji: '🔥', tone: 'warn', domain: 'goals' };
+    }
+    const saving = g.items
+        .filter((it) => it.measuredIn === 'money' && it.saved > 0)
+        .sort((a, b) => b.progressPct - a.progressPct)[0];
+    if (saving) {
+        return { text: `${saving.title} is ${saving.progressPct}% saved, with ${money(saving.stillToSave)} to go.`, emoji: '🎯', tone: 'good', domain: 'goals' };
     }
     const soon = g.items
         .filter((it) => it.daysToTarget !== null && it.daysToTarget >= 0)
         .sort((a, b) => a.daysToTarget - b.daysToTarget)[0];
     if (soon) {
-        return { text: `'${soon.title}' is due in ${soon.daysToTarget} ${soon.daysToTarget === 1 ? 'day' : 'days'}. Keep chipping away.`, emoji: '🎯', tone: 'neutral', domain: 'goals' };
+        return { text: `${soon.title} is due in ${plural(soon.daysToTarget, 'day')}.`, emoji: '🎯', tone: 'neutral', domain: 'goals' };
     }
-    return { text: `You're tracking ${g.activeCount} active ${g.activeCount === 1 ? 'goal' : 'goals'} — staying consistent is what counts.`, emoji: '🎯', tone: 'good', domain: 'goals' };
+    if (g.activeCount === 0) return null;
+    return { text: `You have ${plural(g.activeCount, 'active goal')}.`, emoji: '🎯', tone: 'neutral', domain: 'goals' };
 };
 
 const iouFallback = (i) => {
@@ -192,13 +209,13 @@ const iouFallback = (i) => {
         .filter((p) => p.net > 0 && p.daysOutstanding >= 14)
         .sort((a, b) => b.daysOutstanding - a.daysOutstanding)[0];
     if (aged) {
-        return { text: `${aged.name} has owed you ${money(aged.net)} for ${aged.daysOutstanding} days — a friendly nudge usually works.`, emoji: '🤝', tone: 'warn', domain: 'iou' };
+        return { text: `${aged.name} has owed you ${money(aged.net)} for ${aged.daysOutstanding} days. You can send a reminder from their IOU.`, emoji: '🤝', tone: 'warn', domain: 'iou' };
     }
     if (i.net > 0) {
         return { text: `You're owed ${money(i.owedToYou)} across ${i.pendingCount} open ${i.pendingCount === 1 ? 'IOU' : 'IOUs'}.`, emoji: '🤝', tone: 'neutral', domain: 'iou' };
     }
     if (i.net < 0) {
-        return { text: `You owe ${money(i.youOwe)} in total — settling the oldest first keeps things tidy.`, emoji: '🤝', tone: 'neutral', domain: 'iou' };
+        return { text: `You owe ${money(i.youOwe)} across your open IOUs.`, emoji: '🤝', tone: 'neutral', domain: 'iou' };
     }
     return null;
 };
@@ -214,8 +231,8 @@ const buildFallbackInsights = (snapshot) => {
     const final = (!snapshot.expense.hasData && !snapshot.goals.hasData && !snapshot.iou.hasData)
         ? [
             { text: 'Log your first expense to start seeing where your money goes.', emoji: '💸', tone: 'neutral', domain: 'expense' },
-            { text: 'Set a goal to give your ambitions a deadline — it makes them stick.', emoji: '🎯', tone: 'neutral', domain: 'goals' },
-            { text: 'Lent or borrowed money? Track it so nothing slips through the cracks.', emoji: '🤝', tone: 'neutral', domain: 'iou' },
+            { text: 'Set a goal, like an amount to save or a list of steps, and track it here.', emoji: '🎯', tone: 'neutral', domain: 'goals' },
+            { text: 'Lent or borrowed money? Add an IOU to keep track of who owes what.', emoji: '🤝', tone: 'neutral', domain: 'iou' },
         ]
         : out.slice(0, MAX_INSIGHTS);
 
@@ -253,6 +270,9 @@ Write 3-4 short insights from the user's data. Rules:
 - Put the token "¤" immediately before any money amount (e.g. "¤1,200"). No currency codes or symbols.
 - Cover a MIX of areas that actually have data (spending/budget, goals, IOUs). Skip an area if it has no data — don't pad.
 - Lead with what matters most: budget risk, overspending, a goal slipping, or an aging IOU. Include at least one encouraging note when things look healthy.
+- Don't give a per-day spending allowance; the app shows its own.
+- Never use em dashes. Plain words, no jokes, no hype.
+- For a goal, measuredIn says what progressPct means. When it is 'none' there is no progress to report, so don't invent any.
 - Vary the wording and emojis. Pick one emoji per insight that fits its meaning. Don't reuse the same emoji.
 - Synthesize and rephrase the raw observations in your own warm voice — do not copy them verbatim.
 - tone: "warn" for risks/attention, "good" for wins/encouragement, "neutral" otherwise.

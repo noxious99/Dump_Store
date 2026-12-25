@@ -4,7 +4,7 @@ const insightsService = require('../services/insightsService');
 // even if snapshot gathering itself blows up.
 const SAFE_FALLBACK = [
     { id: 'safe-0', text: 'Log your first expense to start seeing where your money goes.', emoji: '💸', tone: 'neutral', domain: 'expense' },
-    { id: 'safe-1', text: 'Set a goal to give your ambitions a deadline — it makes them stick.', emoji: '🎯', tone: 'neutral', domain: 'goals' },
+    { id: 'safe-1', text: 'Set a goal, like an amount to save or a list of steps, and track it here.', emoji: '🎯', tone: 'neutral', domain: 'goals' },
 ];
 
 /**
