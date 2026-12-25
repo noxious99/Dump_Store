@@ -30,7 +30,7 @@ const createExport = async (req, res) => {
       status: { $in: ['queued', 'processing'] },
     });
     if (inflight >= MAX_INFLIGHT) {
-      return res.status(429).json({ msg: 'An export is already in progress — hang tight.' });
+      return res.status(429).json({ msg: 'An export is already running. Try again in a moment.' });
     }
 
     const job = await ExportJob.create({

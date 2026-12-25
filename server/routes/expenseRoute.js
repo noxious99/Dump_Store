@@ -7,6 +7,8 @@ const expenseController = require('../controller/expenseController');
 router.post('/', auth, expenseController.addExpenseHandler);
 router.delete('/:id', auth, expenseController.deleteExpenseHandler);
 router.get('/details', auth, expenseController.getExpenseDetailsHandler);
+router.get('/search', auth, expenseController.searchRecordsHandler);
+router.post('/split', auth, expenseController.splitBillHandler);
 
 // Income
 router.post('/add-income', auth, expenseController.addIncomeHandler);
@@ -15,6 +17,7 @@ router.delete('/income/:id', auth, expenseController.deleteIncomeHandler);
 
 // Budget
 router.post('/monthly-budget', auth, expenseController.addMonthlyBudgetHandler);
+router.post('/monthly-budget/copy-last', auth, expenseController.copyLastBudgetHandler);
 router.patch('/monthly-budget', auth, expenseController.updateMonthlyBudgetHandler);
 router.get('/monthly-budget', auth, expenseController.getMonthlyBudgetHandler);
 
@@ -33,6 +36,8 @@ router.delete('/recurring/:id', auth, expenseController.deleteRecurringRuleHandl
 router.get('/dashboard-summary', auth, expenseController.getDashboardSummaryHandler);
 router.get('/analytics', auth, expenseController.getAnalyticsHandler);
 router.get('/category', auth, expenseController.getCategoryListHandler);
+router.post('/category', auth, expenseController.createCategoryHandler);
+router.delete('/category/:id', auth, expenseController.deleteCategoryHandler);
 
 // Expense update — registered last so '/:id' can't shadow the
 // fixed-path PATCH routes above (monthly-budget, budget-allocate)
