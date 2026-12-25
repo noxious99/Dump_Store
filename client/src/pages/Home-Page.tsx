@@ -47,7 +47,8 @@ const HandwrittenNote: React.FC<{ text: string }> = ({ text }) => {
         >
             <span aria-hidden="true">
                 {words.map((word, wi) => (
-                    <span key={wi} className="inline-block">
+                    <React.Fragment key={wi}>
+                    <span className="inline-block">
                         {Array.from(word).map((ch) => {
                             const ci = charIndex++
                             return (
@@ -56,8 +57,10 @@ const HandwrittenNote: React.FC<{ text: string }> = ({ text }) => {
                                 </span>
                             )
                         })}
-                        {wi < words.length - 1 && ' '}
                     </span>
+                    {/* Outside the word: a trailing space inside an inline-block collapses */}
+                    {wi < words.length - 1 && ' '}
+                    </React.Fragment>
                 ))}
             </span>
         </p>
