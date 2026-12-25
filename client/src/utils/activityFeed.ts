@@ -7,7 +7,7 @@
 
 import type { ExpenseRecord, IncomeRecord } from '@/types/expenseTracker'
 import type { Iou } from '@/types/iou'
-import type { Goal } from '@/types/dashboard'
+import type { Goal } from '@/types/goal'
 import { categoryEmojiMap } from '@/utils/constant'
 
 export type ActivityKind =

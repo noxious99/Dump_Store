@@ -26,3 +26,20 @@ export interface ApiResponse<T> {
   token: string;
   msg: T;
 }
+
+
+export interface Profile {
+  username: string;
+  email: string;
+  name: string;
+  avatar: string;
+  created_at?: string;
+  preferences: { currency: string };
+}
+
+export interface ProfileCounts {
+  /** Expenses and income together. */
+  records: number;
+  goals: number;
+  ious: number;
+}

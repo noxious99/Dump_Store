@@ -4,6 +4,12 @@
 export type IouType = 'lent' | 'borrowed'
 export type IouStatus = 'pending' | 'partial' | 'settled' | 'cancelled'
 
+export interface IouPayment {
+  _id: string
+  amount: number
+  paidOn: string
+}
+
 export interface Iou {
   _id: string
   userId: string
@@ -17,6 +23,8 @@ export interface Iou {
   expectedPaybackDate?: string | null
   actualPaybackDate?: string | null
   status: IouStatus
+  /** Oldest first. Empty on IOUs settled before payments were tracked. */
+  payments?: IouPayment[]
   note?: string | null
   createdAt: string
   updatedAt: string

@@ -36,6 +36,7 @@ export interface ExpenseDetails {
         alertThreshold: number,
         allocationCount: number
     };
+    carryOverBudget?: CarryOverBudget | null;
     // Lazy-materialization result for this fetch (skipped = beyond backfill cap)
     recurring?: {
         materialized: number;
@@ -54,6 +55,34 @@ export interface IncomePayload {
     amount: number;
     source: string;
     note: string;
+    date?: string; // YYYY-MM-DD; defaults to now on the server
+}
+
+/** A bill the user paid for: their share is spending, the rest become IOUs. */
+export interface SplitPayload {
+    myShare: number;
+    categoryId: string;
+    note: string;
+    date?: string;
+    currency: string;
+    people: { name: string; amount: number }[];
+}
+
+/** Last budget on record, offered as a one-tap start for a month without one. */
+export interface CarryOverBudget {
+    amount: number;
+    month: string;
+    year: string;
+    allocationCount: number;
+}
+
+export interface SearchResult {
+    expenses: ExpenseRecord[];
+    incomes: IncomeRecord[];
+    spendTotal: number;
+    incomeTotal: number;
+    count: number;
+    limited: boolean;
 }
 
 export interface IncomeRecord {
@@ -63,6 +92,19 @@ export interface IncomeRecord {
     note?: string;
     createdAt: string;
     recurringRuleId?: string;
+}
+
+/** Either side of the ledger, for screens that show both. */
+export type LedgerEntry =
+    | { kind: 'expense'; record: ExpenseRecord }
+    | { kind: 'income'; record: IncomeRecord };
+
+/** Changes to a saved record; `group` is the category id or income source. */
+export interface LedgerEdit {
+    amount: number;
+    note: string;
+    group: string;
+    date: string;
 }
 
 export interface BudgetAllocation {
@@ -87,6 +129,8 @@ export interface TopCategoryItem {
 export interface CategoryOption {
     _id: string;
     name: string;
+    /** false = the user's own category */
+    isDefault?: boolean;
 }
 
 export type AnalyticsRange = 'this-month' | 'last-month' | '3-months' | '6-months';
