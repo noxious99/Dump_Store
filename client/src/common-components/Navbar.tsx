@@ -2,13 +2,13 @@ import React, { useEffect, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { Menu, Moon, Plus, Sun } from 'lucide-react'
-import logo from '../assets/tracero_logo.png'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { logout, selectUser } from '@/feature-component/auth/userSlice'
 import { openAdd } from '@/store/uiSlice'
 import { useTheme } from '@/hooks/useTheme'
 import type { AppDispatch } from '@/store/store'
+import Logo from './Logo'
 import UserMenu from './UserMenu'
 import { NAV_ITEMS, addTypeFor } from './navItems'
 
@@ -19,16 +19,10 @@ const HOME_LINKS = [
   { label: 'In practice', href: '#day-heading' },
 ]
 
-// The white logo PNG recolored with the brand gradient through a CSS mask
-const logoMask: React.CSSProperties = {
-  aspectRatio: '558 / 502',
-  WebkitMask: `url(${logo}) center / contain no-repeat`,
-  mask: `url(${logo}) center / contain no-repeat`,
-}
-
 const iconButton = 'flex h-10 w-10 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-foreground/10'
 
-const Navbar: React.FC = () => {
+/** `hasSidebar`: from xl the sidebar takes over, so this steps aside. */
+const Navbar: React.FC<{ hasSidebar?: boolean }> = ({ hasSidebar }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isScrolled, setIsScrolled] = useState(false)
   const user = useSelector(selectUser)
@@ -63,15 +57,14 @@ const Navbar: React.FC = () => {
   return (
     <nav
       aria-label="Site"
-      className={`sticky top-0 z-40 border-b transition-[background-color,border-color] duration-300 ${
+      className={`${hasSidebar ? 'xl:hidden' : ''} sticky top-0 z-40 border-b transition-[background-color,border-color] duration-300 ${
         isScrolled ? 'border-border/60 bg-background/85 backdrop-blur-md' : 'border-transparent bg-transparent'
       }`}
     >
       <div className={`mx-auto flex h-14 items-center justify-between px-4 md:h-16 ${isHome ? 'max-w-7xl sm:px-6 lg:px-12' : 'max-w-6xl lg:px-8'}`}>
         <div className="flex items-center gap-6 lg:gap-10">
-          <Link to="/home" className="flex items-center gap-2.5">
-            <span role="img" aria-label="Tracero" className="block h-6 bg-gradient-to-r from-primary to-accent sm:h-7" style={logoMask} />
-            <span aria-hidden className="text-base font-extrabold tracking-tight text-foreground sm:text-lg">Tracero</span>
+          <Link to="/home">
+            <Logo />
           </Link>
 
           {isLoggedIn && !isHome ? (

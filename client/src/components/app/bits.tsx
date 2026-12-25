@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 /** Page title row: what screen this is on the left, its actions on the right. */
 export const PageHeader: React.FC<{ title: string; children?: React.ReactNode }> = ({ title, children }) => (
   <header className="flex min-h-10 items-center justify-between gap-3">
-    <h1 className="text-2xl font-extrabold tracking-tight text-foreground lg:text-[1.75rem]">{title}</h1>
+    <h1 className="text-2xl font-extrabold tracking-tight text-foreground lg:text-[2rem] lg:tracking-[-0.03em]">{title}</h1>
     {children && <div className="flex items-center gap-2">{children}</div>}
   </header>
 )
@@ -13,7 +13,7 @@ export const PageHeader: React.FC<{ title: string; children?: React.ReactNode }>
 export const SectionTitle: React.FC<{ children: React.ReactNode; count?: number; action?: React.ReactNode; className?: string }> = ({
   children, count, action, className,
 }) => (
-  <div className={cn('mb-2.5 flex min-h-7 items-center justify-between gap-3', className)}>
+  <div className={cn('mb-2.5 flex min-h-7 items-center lg:min-h-8 justify-between gap-3', className)}>
     <h2 className="text-base font-bold text-foreground">
       {children}
       {count !== undefined && <span className="ml-1.5 font-semibold text-muted-foreground">{count}</span>}

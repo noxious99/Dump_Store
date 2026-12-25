@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import LoadError from '@/components/app/LoadError'
 import Segmented from '@/components/app/Segmented'
 import { PageHeader, Panel, SectionTitle } from '@/components/app/bits'
+import { pageShell } from '@/components/app/styles'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { logout } from '@/feature-component/auth/userSlice'
 import ExportButtons from '@/feature-component/expense-tracker/ExportButtons'
@@ -73,7 +74,7 @@ const Profile: React.FC = () => {
   const activeRules = recurring.rules.filter((r) => r.isActive).length
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-4 pb-10 pt-1 lg:space-y-6 lg:px-8 lg:pt-4">
+    <div className={pageShell}>
       <PageHeader title="Profile" />
 
       {hasFailed && !profile ? (

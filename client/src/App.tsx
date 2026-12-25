@@ -6,6 +6,7 @@ import Navbar from './common-components/Navbar'
 import BottomNav from './common-components/BottomNav'
 import Footer from './common-components/Footer'
 import ErrorBoundary from './common-components/ErrorBoundary'
+import Sidebar from './common-components/Sidebar'
 import SyncBar from './common-components/SyncBar'
 import { addTypeFor } from './common-components/navItems'
 import HomeRedirect from './feature-component/auth/HomeRedirect'
@@ -108,7 +109,7 @@ const AppContent: React.FC = () => {
   return (
     // The shell is uncapped so backgrounds and footer reach the viewport edge
     // at any resolution; each page caps its own content width
-    <div className={`App box-border flex min-w-[320px] justify-center ${isAppRoute ? 'bg-canvas' : ''}`}>
+    <div className={`App box-border flex min-w-[320px] justify-center ${isAppRoute ? 'bg-canvas' : ''} ${inApp ? 'xl:pl-60' : ''}`}>
       <Toaster
         duration={4000}
         theme={resolvedTheme}
@@ -124,7 +125,7 @@ const AppContent: React.FC = () => {
           },
         }}
       />
-      {!isFocusedFlow && <Navbar />}
+      {!isFocusedFlow && <Navbar hasSidebar={inApp} />}
       {/* Bottom padding keeps content clear of the fixed tab bar */}
       <main className={inApp ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : undefined}>
         {inApp && <SyncBar userId={user.id} />}
@@ -151,6 +152,7 @@ const AppContent: React.FC = () => {
       {!isAppRoute && !isFocusedFlow && <Footer />}
       {inApp && (
         <>
+          <Sidebar />
           <BottomNav />
           <Suspense fallback={null}>
             <AddSheet />

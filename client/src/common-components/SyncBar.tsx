@@ -19,7 +19,7 @@ const SyncBar: React.FC<{ userId: string }> = ({ userId }) => {
 
   const entries = waiting === 1 ? '1 entry is' : `${waiting} entries are`
   return (
-    <div className="mx-auto max-w-6xl space-y-2 px-4 pb-3 pt-1 lg:px-8 lg:pt-4">
+    <div className="mx-auto max-w-6xl space-y-2 px-4 pb-3 pt-1 lg:px-8 lg:pt-4 xl:pb-0 xl:pt-6 2xl:max-w-7xl">
       {(waiting > 0 || !isReachable) && (
         <Strip
           icon={<CloudOff className="h-5 w-5 shrink-0 text-muted-foreground" />}

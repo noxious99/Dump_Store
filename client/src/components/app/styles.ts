@@ -1,5 +1,9 @@
 // Shared class strings, so fields, buttons and chips can't drift apart.
 
+/** Width and spacing of every signed-in page. */
+export const pageShell =
+  'mx-auto max-w-6xl space-y-4 px-4 pb-10 pt-1 lg:space-y-6 lg:px-8 lg:pb-14 lg:pt-4 xl:pt-8 2xl:max-w-7xl'
+
 export const fieldClass =
   'h-12 w-full rounded-xl border border-border bg-card px-3.5 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none'
 
