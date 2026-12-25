@@ -13,7 +13,8 @@ const IOU_EXPENSE_CATEGORY = 'Loan Repayment';
 const recordIouCashFlow = async (userId, iou, amount, paidOn) => {
     if (iou.type === 'lent') {
         const record = await expenseService.addIncome(
-            userId, amount, `Repayment from ${iou.counterpartyName}`, iou.note || ''
+            userId, amount, `Repayment from ${iou.counterpartyName}`, iou.note || '',
+            paidOn ? new Date(paidOn) : undefined
         );
         return { kind: 'income', record };
     }
@@ -138,15 +139,22 @@ const settleIou = async (userId, iouId, { paidAmount, paidOn, recordCashFlow } =
     if (existing.status === 'settled') throw new Error("IOU is already settled");
 
     const remaining = Math.max(existing.amount - (existing.amountPaid || 0), 0);
-    const settleBy = paidAmount !== undefined ? Number(paidAmount) : remaining;
-    if (settleBy <= 0) throw new Error("paidAmount must be greater than 0");
+    const requested = paidAmount !== undefined ? Number(paidAmount) : remaining;
+    if (!(requested > 0)) throw new Error("Enter an amount greater than 0");
+    // Never book more than was still owed, here or in the cash-flow record
+    const settleBy = Math.min(requested, remaining);
 
-    const nextPaid = Math.min((existing.amountPaid || 0) + settleBy, existing.amount);
+    const nextPaid = (existing.amountPaid || 0) + settleBy;
     const nextStatus = computeStatus(existing.amount, nextPaid);
 
-    const update = { amountPaid: nextPaid, status: nextStatus };
+    const when = paidOn ? new Date(paidOn) : new Date();
+    const update = {
+        amountPaid: nextPaid,
+        status: nextStatus,
+        $push: { payments: { amount: settleBy, paidOn: when } },
+    };
     if (nextStatus === 'settled') {
-        update.actualPaybackDate = paidOn ? new Date(paidOn) : new Date();
+        update.actualPaybackDate = when;
     }
 
     const iou = await iouRepository.updateIouForUser(iouId, userId, update);
