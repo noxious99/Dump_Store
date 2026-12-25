@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { CalendarDays, ChevronDown, Plus, Repeat as RepeatIcon, Users } from 'lucide-react'
+import { CalendarDays, ChevronDown, Plus, TextCursorInput, Repeat as RepeatIcon, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import axiosInstance from '@/utils/axiosInstance'
 import { errorMessage } from '@/utils/apiError'
@@ -26,6 +26,9 @@ const VISIBLE_TILES = 7
 interface TransactionFormProps {
   mode: 'expense' | 'income'
   data: AddData
+  initialAmount?: number
+  /** Switch to writing entries as text. */
+  onWrite: () => void
   onDone: () => void
 }
 
@@ -49,12 +52,12 @@ const Tile: React.FC<{ active?: boolean; onClick: () => void; label: string; chi
   </button>
 )
 
-const TransactionForm: React.FC<TransactionFormProps> = ({ mode, data, onDone }) => {
+const TransactionForm: React.FC<TransactionFormProps> = ({ mode, data, initialAmount, onWrite, onDone }) => {
   const { symbol } = useCurrency()
   const { isSaving, addExpense, addIncome, splitBill } = useTransactions()
   const isExpense = mode === 'expense'
 
-  const [amount, setAmount] = useState('')
+  const [amount, setAmount] = useState(initialAmount ? String(initialAmount) : '')
   const [pickedCategory, setPickedCategory] = useState('')
   const [source, setSource] = useState('salary')
   const [note, setNote] = useState('')
@@ -174,9 +177,17 @@ const TransactionForm: React.FC<TransactionFormProps> = ({ mode, data, onDone })
       error={error}
     >
       <div className="space-y-3.5">
-        {isExpense && quickChips.length > 0 && !amount && (
-          <div className="-mx-5 flex gap-2 overflow-x-auto px-5 [scrollbar-width:none]" role="group" aria-label="Log again">
-            {quickChips.map((quick) => (
+        {!amount && (
+          <div className="-mx-5 flex gap-2 overflow-x-auto px-5 [scrollbar-width:none]" role="group" aria-label="Quick ways to add">
+            <button
+              type="button"
+              onClick={onWrite}
+              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-primary/10 px-3.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/15 active:scale-[0.97]"
+            >
+              <TextCursorInput className="h-4 w-4" />
+              Type or paste
+            </button>
+            {isExpense && quickChips.map((quick) => (
               <button
                 key={quick.key}
                 type="button"

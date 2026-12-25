@@ -1,16 +1,18 @@
 import React, { useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
+import { ChevronLeft } from 'lucide-react'
 import { toast } from 'sonner'
 import AppSheet from '@/components/app/AppSheet'
 import Segmented from '@/components/app/Segmented'
 import GoalForm from '@/feature-component/goal-tracker/GoalForm'
 import IouForm from '@/feature-component/iou-tracker/IouForm'
 import axiosInstance from '@/utils/axiosInstance'
-import { closeAdd, dataChanged, selectAdd, type AddType } from '@/store/uiSlice'
+import { closeAdd, dataChanged, selectAdd, type AddRequest, type AddType } from '@/store/uiSlice'
 import type { AppDispatch } from '@/store/store'
 import type { GoalPayload } from '@/types/goal'
 import type { IouPayload } from '@/types/iou'
+import QuickText from './QuickText'
 import TransactionForm from './TransactionForm'
 import { useAddData } from './useAddData'
 
@@ -21,11 +23,12 @@ const TABS: { value: AddType; label: string }[] = [
   { value: 'iou', label: 'IOU' },
 ]
 
-const AddBody: React.FC<{ initialType: AddType; onDone: () => void }> = ({ initialType, onDone }) => {
+const AddBody: React.FC<{ request: AddRequest; onDone: () => void }> = ({ request, onDone }) => {
   const dispatch = useDispatch<AppDispatch>()
   const navigate = useNavigate()
   const data = useAddData(true)
-  const [type, setType] = useState<AddType>(initialType)
+  const [type, setType] = useState<AddType>(request.type)
+  const [isWriting, setIsWriting] = useState(Boolean(request.text))
 
   const createGoal = async (payload: GoalPayload) => {
     await axiosInstance.post('/v1/goals', payload)
@@ -58,6 +61,20 @@ const AddBody: React.FC<{ initialType: AddType; onDone: () => void }> = ({ initi
     onDone()
   }
 
+  if (isWriting) {
+    return (
+      <>
+        <div className="flex shrink-0 items-center gap-1 pb-3 pl-2 pr-16 pt-5 md:pt-4">
+          <button type="button" aria-label="Back" onClick={() => setIsWriting(false)} className="flex h-10 w-10 items-center justify-center rounded-xl hover:bg-grey-x100">
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <h2 className="text-lg font-bold">Type or paste</h2>
+        </div>
+        <QuickText initialText={request.text} data={data} onDone={onDone} />
+      </>
+    )
+  }
+
   return (
     <>
       <div className="shrink-0 px-5 pb-3 pr-16 pt-6 md:pt-4">
@@ -69,7 +86,7 @@ const AddBody: React.FC<{ initialType: AddType; onDone: () => void }> = ({ initi
         <IouForm people={data.people} onSubmit={createIou} />
       ) : (
         // Same form for both, so an amount typed on the wrong tab isn't lost
-        <TransactionForm mode={type} data={data} onDone={onDone} />
+        <TransactionForm mode={type} data={data} initialAmount={request.amount} onWrite={() => setIsWriting(true)} onDone={onDone} />
       )}
     </>
   )
@@ -78,12 +95,12 @@ const AddBody: React.FC<{ initialType: AddType; onDone: () => void }> = ({ initi
 /** Add anything from anywhere. Mounted once in the app shell. */
 const AddSheet: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>()
-  const { addOpen, addType } = useSelector(selectAdd)
+  const { addOpen, add } = useSelector(selectAdd)
   const close = () => dispatch(closeAdd())
 
   return (
     <AppSheet open={addOpen} onOpenChange={(open) => !open && close()} title="Add" hideTitle tall bare>
-      <AddBody initialType={addType} onDone={close} />
+      <AddBody request={add} onDone={close} />
     </AppSheet>
   )
 }

@@ -6,6 +6,7 @@ import Navbar from './common-components/Navbar'
 import BottomNav from './common-components/BottomNav'
 import Footer from './common-components/Footer'
 import ErrorBoundary from './common-components/ErrorBoundary'
+import SyncBar from './common-components/SyncBar'
 import { addTypeFor } from './common-components/navItems'
 import HomeRedirect from './feature-component/auth/HomeRedirect'
 import ProtectedRoutes from './feature-component/auth/ProtectedRoutes'
@@ -75,16 +76,20 @@ const AppContent: React.FC = () => {
   }, [inApp])
 
   // ?add=expense opens the Add sheet, for home screen shortcuts and links
+  // ?shared= carries text sent from another app's share menu
   const requestedAdd = searchParams.get('add')
+  const sharedText = searchParams.get('shared')
   useEffect(() => {
-    if (!inApp || !requestedAdd) return
+    if (!inApp || (!requestedAdd && !sharedText)) return
     const type = ADD_TYPES.find((t) => t === requestedAdd)
-    if (type) dispatch(openAdd(type))
+    if (sharedText) dispatch(openAdd({ type: 'expense', text: sharedText }))
+    else if (type) dispatch(openAdd(type))
     setSearchParams((params) => {
       params.delete('add')
+      params.delete('shared')
       return params
     }, { replace: true })
-  }, [inApp, requestedAdd, dispatch, setSearchParams])
+  }, [inApp, requestedAdd, sharedText, dispatch, setSearchParams])
 
   // N opens Add from anywhere, unless something is being typed or is open
   useEffect(() => {
@@ -122,6 +127,7 @@ const AppContent: React.FC = () => {
       {!isFocusedFlow && <Navbar />}
       {/* Bottom padding keeps content clear of the fixed tab bar */}
       <main className={inApp ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0' : undefined}>
+        {inApp && <SyncBar userId={user.id} />}
         {/* Keyed by path, so moving to another section clears the error */}
         <ErrorBoundary key={pathname}>
         <Suspense fallback={<div className="min-h-screen" />}>
