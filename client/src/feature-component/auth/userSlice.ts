@@ -3,6 +3,7 @@ import type { RootState } from "../../store/store";
 import { loginApi, signupApi, refreshSessionApi } from "./userApi";
 import type { LoginPayload, SignupPayload } from "@/types/user";
 import { errorMessage } from "@/utils/apiError";
+import { readCache } from "@/utils/readCache";
 import { getUserFromToken } from "@/utils/utils-functions";
 import { getCachedCurrency, getCachedCurrencyOrNull, setCachedCurrency, clearCachedCurrency, isSupportedCurrency } from "@/utils/currency";
 
@@ -126,6 +127,8 @@ export const userSlice = createSlice({
       state.currency = "USD"
       localStorage.removeItem("ACCESS_TOKEN");
       clearCachedCurrency();
+      readCache.clear();
+      state.id = ""
     }
   },
   extraReducers: (builder) => {
@@ -138,6 +141,7 @@ export const userSlice = createSlice({
         if (action.payload && action.payload.token) {
           state.token = action.payload.token;
           localStorage.setItem("ACCESS_TOKEN", action.payload.token);
+          readCache.clear(); // may belong to whoever used this device before
           const info = getUserFromToken(action.payload.token)
           state.id = info?.user.id ?? ""
           state.name = info?.user.name ?? ""
@@ -159,6 +163,7 @@ export const userSlice = createSlice({
         if (action.payload && action.payload.token) {
           state.token = action.payload.token;
           localStorage.setItem("ACCESS_TOKEN", action.payload.token);
+          readCache.clear(); // may belong to whoever used this device before
           const info = getUserFromToken(action.payload.token)
           state.id = info?.user.id ?? ""
           state.name = info?.user.name ?? ""

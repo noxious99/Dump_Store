@@ -1,5 +1,7 @@
 import axios, { AxiosError } from "axios";
 import { ApiError } from "./apiError";
+import { connection } from "./connection";
+import { readCache } from "./readCache";
 
 // No default Content-Type: axios sets application/json for object payloads
 // and multipart/form-data (with boundary) for FormData automatically.
@@ -27,9 +29,17 @@ axiosInstance.interceptors.request.use(
 );
 
 axiosInstance.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    connection.report(true);
+    readCache.save(response.config, response.data);
+    return response;
+  },
   (error: AxiosError<{ msg?: string; message?: string }>) => {
+    connection.report(Boolean(error.response));
     if (!error.response) {
+      // No connection: show what was there last time instead of an error
+      const data = error.config && readCache.load(error.config);
+      if (data) return Promise.resolve({ data, status: 200, statusText: "cached", headers: {}, config: error.config! });
       return Promise.reject(new ApiError("Can't reach the server. Check your connection and try again."));
     }
     const { status, data } = error.response;

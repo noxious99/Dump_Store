@@ -30,7 +30,7 @@ export const useMonth = (month: moment.Moment) => {
       // Any day in the month will do; today keeps "this month" on the user's clock
       const now = moment()
       const date = now.format('YYYY-MM') === key ? now.format(DAY_FORMAT) : `${key}-01`
-      const { data: details } = await axiosInstance.get<ExpenseDetails>('/v1/expenses/details', { params: { date } })
+      const { data: details, statusText } = await axiosInstance.get<ExpenseDetails>('/v1/expenses/details', { params: { date } })
       const budgetId = details.monthlyBudget?._id
       const allocations = budgetId
         ? await axiosInstance
@@ -41,7 +41,8 @@ export const useMonth = (month: moment.Moment) => {
       if (isStale) return
       setData({ key, details, allocations })
       setHasFailed(false)
-      const added = details.recurring?.materialized ?? 0
+      // An offline copy would announce the same entries again
+      const added = statusText === 'cached' ? 0 : details.recurring?.materialized ?? 0
       if (added > 0) toast.info(added === 1 ? '1 repeating entry logged for you' : `${added} repeating entries logged for you`)
     }
     load().catch(() => !isStale && setHasFailed(true))

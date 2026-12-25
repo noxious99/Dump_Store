@@ -48,7 +48,9 @@ export interface ExpensePayload {
     amount: number;
     categoryId: string;
     note: string;
+    /** YYYY-MM-DD, or a full time for entries that waited for a connection. */
     date?: string;
+    clientId?: string;
 }
 
 export interface IncomePayload {
@@ -56,6 +58,7 @@ export interface IncomePayload {
     source: string;
     note: string;
     date?: string; // YYYY-MM-DD; defaults to now on the server
+    clientId?: string;
 }
 
 /** A bill the user paid for: their share is spending, the rest become IOUs. */
