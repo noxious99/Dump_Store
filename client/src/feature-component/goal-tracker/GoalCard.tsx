@@ -1,77 +1,81 @@
 import React from 'react'
-import moment from 'moment'
-import { CheckCircle2 } from 'lucide-react'
-import Ring from '@/feature-component/dashboard/Ring'
+import { ChevronRight, Plus } from 'lucide-react'
+import { Bar, Panel } from '@/components/app/bits'
+import Check from '@/components/app/Check'
+import { useCurrency } from '@/hooks/useCurrency'
 import type { Goal } from '@/types/goal'
+import { dueLine, paceClass, paceLabel, progressLine } from './goalText'
 
 interface GoalCardProps {
   goal: Goal
-  onClick: () => void
+  onOpen: () => void
+  onAddMoney: () => void
+  onToggleStep: (stepId: string) => void
 }
 
-const categoryLabel: Record<string, string> = {
-  longTerm: 'Long term',
-  shortTerm: 'Short term',
-}
-
-const GoalCard: React.FC<GoalCardProps> = ({ goal, onClick }) => {
-  const pct = goal.progress?.pct ?? 0
-  const { tasksTotal, tasksStarted } = goal.progress ?? { tasksTotal: 0, tasksStarted: 0 }
-  const done = goal.isCompleted
-
-  const target = moment(goal.targetDate)
-  const daysLeft = target.startOf('day').diff(moment().startOf('day'), 'days')
-  const overdue = !done && daysLeft < 0
-
-  // Ring: success when complete, error when overdue, primary otherwise
-  const ringColor = done
-    ? 'var(--success)'
-    : overdue
-    ? 'var(--error)'
-    : 'var(--primary)'
+/** A goal with its next action on it, so progress never needs a second screen. */
+const GoalCard: React.FC<GoalCardProps> = ({ goal, onOpen, onAddMoney, onToggleStep }) => {
+  const { symbol } = useCurrency()
+  const { basis, pct, timePct } = goal.progress
+  const pace = paceLabel(goal)
+  const nextStep = goal.steps.find((s) => !s.isCompleted)
+  const allStepsDone = basis === 'steps' && !nextStep
 
   return (
-    <button
-      onClick={onClick}
-      className="w-full text-left bg-card border border-border rounded-2xl p-4 hover:border-primary/40 transition-colors"
-    >
-      <div className="flex items-start gap-3">
-        <Ring pct={done ? 100 : pct} size={48} sw={4} strokeColor={ringColor}>
-          {done ? (
-            <CheckCircle2 className="w-5 h-5 text-success" />
+    <Panel className="flex flex-col p-4">
+      <button type="button" onClick={onOpen} className="-m-1 rounded-xl p-1 text-left">
+        <span className="flex items-center justify-between gap-2">
+          <span className="truncate text-base font-bold">{goal.title}</span>
+          {pace ? (
+            <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${paceClass[pace.tone]}`}>{pace.text}</span>
           ) : (
-            <span className="text-[10px] font-extrabold text-foreground">{pct}%</span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
           )}
-        </Ring>
-
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <h3 className="text-sm font-bold text-foreground truncate flex-1">{goal.title}</h3>
-            {goal.category && (
-              <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-grey-x100 text-muted-foreground whitespace-nowrap">
-                {categoryLabel[goal.category] ?? goal.category}
-              </span>
+        </span>
+        <span className="mt-1 flex items-baseline justify-between gap-2">
+          <span className="text-sm font-semibold">{progressLine(goal, symbol)}</span>
+          {basis !== 'none' && basis !== 'habits' && <span className="text-sm font-bold text-accent">{pct}%</span>}
+        </span>
+        {basis !== 'none' && (
+          <span className="relative mt-2 block">
+            <Bar pct={pct} color="var(--accent)" />
+            {/* Where today falls between start and deadline */}
+            {!goal.isCompleted && timePct !== null && basis !== 'habits' && timePct > 0 && timePct < 100 && (
+              <span aria-hidden className="absolute -top-0.5 h-3 w-0.5 rounded-full bg-foreground" style={{ left: `${timePct}%` }} />
             )}
-          </div>
+          </span>
+        )}
+        <span className="mt-2 block text-xs text-muted-foreground">{dueLine(goal, symbol)}</span>
+      </button>
 
-          <p className="text-[11px] text-muted-foreground">
-            {done ? (
-              <span className="text-success font-semibold">Completed</span>
-            ) : overdue ? (
-              <span className="text-error font-semibold">Overdue · {target.format('MMM D')}</span>
-            ) : (
-              <>Due {target.format('MMM D, YYYY')} · {daysLeft === 0 ? 'today' : `${daysLeft}d left`}</>
-            )}
-          </p>
-
-          <p className="text-[11px] text-muted-foreground mt-0.5">
-            {tasksTotal > 0
-              ? `${tasksStarted}/${tasksTotal} tasks started`
-              : 'No tasks yet'}
-          </p>
+      {!goal.isCompleted && (
+        <div className="mt-auto pt-3">
+          {goal.kind === 'save' ? (
+            <button
+              type="button"
+              onClick={onAddMoney}
+              className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-accent/10 text-sm font-bold text-accent transition-colors hover:bg-accent/15"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.6} />
+              Add money
+            </button>
+          ) : nextStep ? (
+            <div className="flex h-11 items-center rounded-xl bg-grey-x100 pr-3">
+              <Check checked={false} onChange={() => onToggleStep(nextStep._id)} label={`Mark ${nextStep.title} done`} />
+              <span className="truncate text-sm">{nextStep.title}</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpen}
+              className="flex h-11 w-full items-center justify-center rounded-xl bg-accent/10 text-sm font-bold text-accent transition-colors hover:bg-accent/15"
+            >
+              {allStepsDone ? 'Finish goal' : basis === 'habits' ? 'See habits' : 'Add steps or habits'}
+            </button>
+          )}
         </div>
-      </div>
-    </button>
+      )}
+    </Panel>
   )
 }
 

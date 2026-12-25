@@ -1,233 +1,189 @@
-import React, { useEffect, useState } from 'react'
-import { Plus, Target } from 'lucide-react'
-import { toast } from 'sonner'
-
-import axiosInstance from '@/utils/axiosInstance'
+import React, { useState } from 'react'
+import { useDispatch } from 'react-redux'
+import { useSearchParams } from 'react-router-dom'
+import { ChevronDown, Plus, Target } from 'lucide-react'
+import HeroPanel, { HeroStats } from '@/components/app/HeroPanel'
+import LoadError from '@/components/app/LoadError'
+import { EmptyState, PageHeader, Panel, SectionTitle } from '@/components/app/bits'
+import { primaryButton } from '@/components/app/styles'
+import AddMoneySheet from '@/feature-component/goal-tracker/AddMoneySheet'
 import GoalCard from '@/feature-component/goal-tracker/GoalCard'
-import GoalsSkeleton from '@/feature-component/goal-tracker/GoalsSkeleton'
-import GoalFormSheet from '@/feature-component/goal-tracker/GoalFormSheet'
 import GoalDetailSheet from '@/feature-component/goal-tracker/GoalDetailSheet'
-import type { Goal, GoalPayload, TaskPayload } from '@/types/goal'
+import GoalFormSheet from '@/feature-component/goal-tracker/GoalFormSheet'
+import GoalsSkeleton from '@/feature-component/goal-tracker/GoalsSkeleton'
+import HabitRow from '@/feature-component/goal-tracker/HabitRow'
+import WeekStrip from '@/feature-component/goal-tracker/WeekStrip'
+import { useCurrency } from '@/hooks/useCurrency'
+import { useGoals } from '@/hooks/useGoals'
+import { openAdd } from '@/store/uiSlice'
+import type { AppDispatch } from '@/store/store'
+import { habitStreak, isDoneOn, isForToday } from '@/utils/habits'
+import { todayKey } from '@/utils/dates'
+import { fmtRound } from '@/utils/money'
+
+const PACE_ORDER = { overdue: 0, behind: 1, 'on-track': 2, none: 3, done: 4 }
 
 const GoalsTracker: React.FC = () => {
-  const [goals, setGoals] = useState<Goal[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const dispatch = useDispatch<AppDispatch>()
+  const { symbol } = useCurrency()
+  const actions = useGoals()
+  const { goals, isLoading, hasFailed, refetch } = actions
 
-  const [formOpen, setFormOpen] = useState(false)
-  const [editingGoal, setEditingGoal] = useState<Goal | null>(null)
-  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null)
+  // Home links straight to one goal with ?open=
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [openId, setOpenId] = useState(() => searchParams.get('open'))
+  const [moneyId, setMoneyId] = useState<string | null>(null)
+  const [editId, setEditId] = useState<string | null>(null)
+  const [showDone, setShowDone] = useState(false)
+  // Read from the list, so an open sheet always shows the latest state
+  const find = (id: string | null) => goals.find((g) => g._id === id) ?? null
+  const editing = find(editId)
 
-  // Detail sheet always reads the freshest copy from the list after a refetch.
-  const selectedGoal = goals.find((g) => g._id === selectedGoalId) ?? null
+  const active = goals
+    .filter((g) => !g.isCompleted)
+    .sort((a, b) => PACE_ORDER[a.progress.pace] - PACE_ORDER[b.progress.pace])
+  const done = goals.filter((g) => g.isCompleted)
 
-  const fetchGoals = async () => {
-    try {
-      const res = await axiosInstance.get('/v1/goals')
-      setGoals(res.data?.goals ?? [])
-    } catch (error) {
-      console.error('Error fetching goals:', error)
-      toast.error('Failed to load goals')
-    } finally {
-      setIsLoading(false)
-    }
+  const savings = active.filter((g) => g.kind === 'save')
+  const saved = savings.reduce((sum, g) => sum + g.progress.saved, 0)
+  const target = savings.reduce((sum, g) => sum + (g.targetAmount ?? 0), 0)
+
+  const habits = active.flatMap((goal) => goal.tasks.map((task) => ({ goal, task })))
+  const today = habits.filter(({ task }) => isForToday(task))
+  const doneToday = today.filter(({ task }) => isDoneOn(task, todayKey())).length
+  const bestStreak = Math.max(0, ...habits.map(({ task }) => habitStreak(task)))
+
+  const stats = [
+    { label: 'In progress', value: active.length },
+    ...(habits.length ? [{ label: 'Habits today', value: `${doneToday} of ${today.length}` }] : []),
+    ...(bestStreak >= 2 ? [{ label: 'Best streak', value: bestStreak }] : done.length ? [{ label: 'Finished', value: done.length }] : []),
+  ]
+
+  const create = () => dispatch(openAdd('goal'))
+  const closeGoal = () => {
+    setOpenId(null)
+    if (searchParams.has('open')) setSearchParams({}, { replace: true })
   }
-
-  useEffect(() => {
-    fetchGoals()
-  }, [])
-
-  const handleSubmitGoal = async (payload: GoalPayload) => {
-    try {
-      if (editingGoal) {
-        await axiosInstance.patch(`/v1/goals/${editingGoal._id}`, payload)
-        toast.success('Goal updated')
-      } else {
-        await axiosInstance.post('/v1/goals', payload)
-        toast.success('Goal created')
-      }
-      await fetchGoals()
-    } catch (error: any) {
-      console.error('Error saving goal:', error)
-      toast.error(error?.message || 'Failed to save goal')
-      throw error
-    }
-  }
-
-  const handleDeleteGoal = async () => {
-    if (!selectedGoal) return
-    try {
-      await axiosInstance.delete(`/v1/goals/${selectedGoal._id}`)
-      setSelectedGoalId(null)
-      await fetchGoals()
-      toast.success('Goal deleted')
-    } catch (error) {
-      console.error('Error deleting goal:', error)
-      toast.error('Failed to delete goal')
-    }
-  }
-
-  const handleToggleComplete = async (isCompleted: boolean) => {
-    if (!selectedGoal) return
-    try {
-      await axiosInstance.patch(`/v1/goals/${selectedGoal._id}`, { isCompleted })
-      await fetchGoals()
-      toast.success(isCompleted ? 'Goal completed 🎉' : 'Goal reopened')
-    } catch (error) {
-      console.error('Error updating goal:', error)
-      toast.error('Failed to update goal')
-    }
-  }
-
-  const handleAddTask = async (payload: TaskPayload) => {
-    if (!selectedGoal) return
-    try {
-      await axiosInstance.post(`/v1/goals/${selectedGoal._id}/tasks`, payload)
-      await fetchGoals()
-      toast.success('Task added')
-    } catch (error: any) {
-      console.error('Error adding task:', error)
-      toast.error(error?.message || 'Failed to add task')
-    }
-  }
-
-  const handleToggleTask = async (taskId: string, date: string) => {
-    if (!selectedGoal) return
-    try {
-      await axiosInstance.post(
-        `/v1/goals/${selectedGoal._id}/tasks/${taskId}/toggle`,
-        { date }
-      )
-      await fetchGoals()
-    } catch (error) {
-      console.error('Error toggling task:', error)
-      toast.error('Failed to update task')
-    }
-  }
-
-  const handleDeleteTask = async (taskId: string) => {
-    if (!selectedGoal) return
-    try {
-      await axiosInstance.delete(`/v1/goals/${selectedGoal._id}/tasks/${taskId}`)
-      await fetchGoals()
-      toast.success('Task deleted')
-    } catch (error) {
-      console.error('Error deleting task:', error)
-      toast.error('Failed to delete task')
-    }
-  }
-
-  const openCreate = () => {
-    setEditingGoal(null)
-    setFormOpen(true)
-  }
-
-  const openEdit = () => {
-    if (!selectedGoal) return
-    setEditingGoal(selectedGoal)
-    setSelectedGoalId(null)
-    setFormOpen(true)
-  }
-
-  const activeGoals = goals.filter((g) => !g.isCompleted)
-  const completedGoals = goals.filter((g) => g.isCompleted)
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="max-w-4xl mx-auto px-4 lg:px-8 py-4">
-        {/* ── Header ─────────────────────────────────── */}
-        <header className="flex items-center justify-between mb-6">
-          <div>
-            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-              Goal Tracker
-            </p>
-            <h1 className="text-2xl font-extrabold text-foreground tracking-tight mt-0.5 font-heading">
-              Your goals<span className="text-primary">.</span>
-            </h1>
-          </div>
-          <button
-            onClick={openCreate}
-            className="h-10 px-4 flex items-center gap-1.5 text-sm font-semibold text-primary-foreground bg-primary hover:bg-accent rounded-lg transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            New Goal
-          </button>
-        </header>
+    <div className="mx-auto max-w-6xl space-y-4 px-4 pb-10 pt-1 lg:space-y-6 lg:px-8 lg:pt-4">
+      <PageHeader title="Goals" />
 
-        {isLoading ? (
-          <GoalsSkeleton />
-        ) : goals.length === 0 ? (
-          <div className="flex flex-col items-center justify-center text-center py-20">
-            <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
-              <Target className="w-8 h-8 text-primary" />
-            </div>
-            <h2 className="text-lg font-bold text-foreground">No goals yet</h2>
-            <p className="text-sm text-muted-foreground mt-1 mb-5 max-w-xs">
-              Set your first goal, break it into tasks, and start building momentum.
-            </p>
-            <button
-              onClick={openCreate}
-              className="h-10 px-5 flex items-center gap-1.5 text-sm font-semibold text-primary-foreground bg-primary hover:bg-accent rounded-lg transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Create a goal
-            </button>
+      {isLoading ? (
+        <GoalsSkeleton />
+      ) : hasFailed && goals.length === 0 ? (
+        <LoadError onRetry={() => void refetch()} />
+      ) : goals.length === 0 ? (
+        <EmptyState
+          icon={<Target className="h-6 w-6 text-accent" />}
+          title="Set your first goal"
+          body="Save toward something, or work through steps and habits. Tracero shows if you're on pace."
+          action={<button type="button" onClick={create} className={primaryButton}><Plus className="h-4 w-4" />New goal</button>}
+        />
+      ) : (
+        <div className="space-y-6 lg:grid lg:grid-cols-[2fr_3fr] lg:items-start lg:gap-8 lg:space-y-0">
+          <div className="space-y-6 lg:sticky lg:top-20">
+            {savings.length > 0 ? (
+              <HeroPanel
+                tone="goals"
+                label="Saved so far"
+                value={`${symbol}${fmtRound(saved)}`}
+                caption={`${symbol}${fmtRound(Math.max(target - saved, 0))} to go across ${savings.length} ${savings.length === 1 ? 'goal' : 'goals'}`}
+              >
+                <HeroStats items={stats} />
+              </HeroPanel>
+            ) : (
+              <HeroPanel
+                tone="goals"
+                label={today.length ? 'Habits kept today' : 'Goals in progress'}
+                value={today.length ? `${doneToday} of ${today.length}` : active.length}
+              >
+                <HeroStats items={stats.filter((s) => s.label !== (today.length ? 'Habits today' : 'In progress'))} />
+              </HeroPanel>
+            )}
+
+            {habits.length > 0 && (
+              <section>
+                <SectionTitle>Habits</SectionTitle>
+                <Panel className="divide-y divide-border">
+                  {habits.map(({ goal, task }) => (
+                    <div key={task._id}>
+                      <HabitRow task={task} goalTitle={goal.title} onToggle={() => void actions.toggleHabit(goal, task)} />
+                      {task.type === 'Daily' && <div className="px-4 pb-3.5"><WeekStrip task={task} /></div>}
+                    </div>
+                  ))}
+                </Panel>
+              </section>
+            )}
           </div>
-        ) : (
+
           <div className="space-y-6">
-            {activeGoals.length > 0 && (
+            {active.length > 0 && (
               <section>
-                <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2.5">
-                  Active · {activeGoals.length}
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {activeGoals.map((goal) => (
+                <SectionTitle count={active.length}>In progress</SectionTitle>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {active.map((goal) => (
                     <GoalCard
                       key={goal._id}
                       goal={goal}
-                      onClick={() => setSelectedGoalId(goal._id)}
+                      onOpen={() => setOpenId(goal._id)}
+                      onAddMoney={() => setMoneyId(goal._id)}
+                      onToggleStep={(stepId) => void actions.toggleStep(goal, stepId)}
                     />
                   ))}
                 </div>
               </section>
             )}
 
-            {completedGoals.length > 0 && (
+            {done.length > 0 && (
               <section>
-                <h2 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2.5">
-                  Completed · {completedGoals.length}
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {completedGoals.map((goal) => (
-                    <GoalCard
-                      key={goal._id}
-                      goal={goal}
-                      onClick={() => setSelectedGoalId(goal._id)}
-                    />
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  aria-expanded={showDone}
+                  onClick={() => setShowDone((v) => !v)}
+                  className="mb-2.5 flex min-h-9 w-full items-center justify-between text-left"
+                >
+                  <span className="text-base font-bold">
+                    Finished<span className="ml-1.5 font-semibold text-muted-foreground">{done.length}</span>
+                  </span>
+                  <ChevronDown className={`h-5 w-5 text-muted-foreground transition-transform ${showDone ? 'rotate-180' : ''}`} />
+                </button>
+                {showDone && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {done.map((goal) => (
+                      <GoalCard key={goal._id} goal={goal} onOpen={() => setOpenId(goal._id)} onAddMoney={() => {}} onToggleStep={() => {}} />
+                    ))}
+                  </div>
+                )}
               </section>
             )}
           </div>
-        )}
-      </div>
-
-      <GoalFormSheet
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        goal={editingGoal}
-        onSubmit={handleSubmitGoal}
-      />
+        </div>
+      )}
 
       <GoalDetailSheet
-        goal={selectedGoal}
-        open={Boolean(selectedGoalId)}
-        onOpenChange={(o) => !o && setSelectedGoalId(null)}
-        onToggleTask={handleToggleTask}
-        onAddTask={handleAddTask}
-        onDeleteTask={handleDeleteTask}
-        onToggleComplete={handleToggleComplete}
-        onEdit={openEdit}
-        onDelete={handleDeleteGoal}
+        goal={find(openId)}
+        actions={actions}
+        onClose={closeGoal}
+        onAddMoney={() => {
+          setMoneyId(openId)
+          closeGoal()
+        }}
+        onEdit={() => {
+          setEditId(openId)
+          closeGoal()
+        }}
+      />
+      <AddMoneySheet goal={find(moneyId)} onClose={() => setMoneyId(null)} onSave={actions.addMoney} />
+      <GoalFormSheet
+        open={Boolean(editing)}
+        onOpenChange={(open) => !open && setEditId(null)}
+        goal={editing}
+        onSubmit={async (payload) => {
+          if (!editing) return
+          await actions.updateGoal(editing, payload)
+          setEditId(null)
+        }}
       />
     </div>
   )
