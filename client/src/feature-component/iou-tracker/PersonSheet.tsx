@@ -20,7 +20,8 @@ interface PersonSheetProps {
   actions: IouActions
 }
 
-const PersonBody: React.FC<PersonSheetProps & { person: PersonBalance }> = ({ person, onClose, onOpenIou, actions }) => {
+/** The sheet's content; wide screens show it beside the list instead. */
+export const PersonBody: React.FC<PersonSheetProps & { person: PersonBalance }> = ({ person, onClose, onOpenIou, actions }) => {
   const { symbol, currency } = useCurrency()
   const [isSettling, setIsSettling] = useState(false)
   const [recordCashFlow, setRecordCashFlow] = useState(true)
@@ -40,7 +41,10 @@ const PersonBody: React.FC<PersonSheetProps & { person: PersonBalance }> = ({ pe
           isDanger={false}
           onCancel={() => setIsSettling(false)}
           onConfirm={async () => {
-            if (await actions.settleAll(person.name, open, { paidOn: todayKey(), recordCashFlow })) onClose()
+            if (await actions.settleAll(person.name, open, { paidOn: todayKey(), recordCashFlow })) {
+              setIsSettling(false)
+              onClose()
+            }
           }}
         />
       </div>

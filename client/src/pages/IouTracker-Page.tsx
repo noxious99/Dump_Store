@@ -7,14 +7,16 @@ import LoadError from '@/components/app/LoadError'
 import PersonAvatar from '@/components/app/PersonAvatar'
 import Segmented from '@/components/app/Segmented'
 import { EmptyState, PageHeader, Panel } from '@/components/app/bits'
-import { fieldClass, primaryButton } from '@/components/app/styles'
+import { fieldClass, pageShell, primaryButton } from '@/components/app/styles'
+import BalanceBars from '@/feature-component/iou-tracker/BalanceBars'
 import IouDetailSheet from '@/feature-component/iou-tracker/IouDetailSheet'
 import IouFormSheet from '@/feature-component/iou-tracker/IouFormSheet'
 import IouListSkeleton from '@/feature-component/iou-tracker/IouListSkeleton'
 import IouRow from '@/feature-component/iou-tracker/IouRow'
-import PersonSheet from '@/feature-component/iou-tracker/PersonSheet'
+import PersonSheet, { PersonBody } from '@/feature-component/iou-tracker/PersonSheet'
 import { useCurrency } from '@/hooks/useCurrency'
 import { useIous } from '@/hooks/useIous'
+import { useIsMobile } from '@/hooks/useIsMobile'
 import { openAdd } from '@/store/uiSlice'
 import type { AppDispatch } from '@/store/store'
 import { relativeDay } from '@/utils/dates'
@@ -43,6 +45,7 @@ const IouTracker: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>()
   const { symbol } = useCurrency()
   const actions = useIous()
+  const isMobile = useIsMobile()
   const { ious, isLoading, hasFailed, refetch } = actions
   // Home links straight to one IOU with ?open=
   const [searchParams, setSearchParams] = useSearchParams()
@@ -68,13 +71,16 @@ const IouTracker: React.FC = () => {
           .sort((a, b) => (b.actualPaybackDate || b.updatedAt).localeCompare(a.actualPaybackDate || a.updatedAt))
   const count = view === 'people' ? visiblePeople.length : visibleIous.length
 
+  // With room for both, the list keeps its place and the person opens beside it
+  const beside = !isMobile && view === 'people' ? visiblePeople.find((p) => p.key === personKey) ?? visiblePeople[0] : undefined
+
   const closeIou = () => {
     setOpenId(null)
     if (searchParams.has('open')) setSearchParams({}, { replace: true })
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-4 pb-10 pt-1 lg:space-y-6 lg:px-8 lg:pt-4">
+    <div className={pageShell}>
       <PageHeader title="IOUs" />
 
       {isLoading ? (
@@ -93,10 +99,11 @@ const IouTracker: React.FC = () => {
           }
         />
       ) : (
-        <div className="space-y-6 lg:grid lg:grid-cols-[2fr_3fr] lg:items-start lg:gap-8 lg:space-y-0">
+        <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-6 lg:gap-y-7 lg:space-y-0">
           <HeroPanel
             tone="iou"
-            className="lg:sticky lg:top-20"
+            className="lg:col-span-2 lg:min-h-64"
+            aside={people.some((p) => p.net !== 0) && <BalanceBars people={people} />}
             label={totals.net === 0 ? "You're even" : totals.net > 0 ? "You're owed overall" : 'You owe overall'}
             value={`${symbol}${fmtRound(Math.abs(totals.net))}`}
           >
@@ -109,7 +116,7 @@ const IouTracker: React.FC = () => {
             />
           </HeroPanel>
 
-          <section className="space-y-3">
+          <section className={`space-y-3 ${beside ? '' : 'lg:col-span-2'}`}>
             <Segmented label="Show" options={VIEWS} value={view} onChange={setView} className="bg-grey-x200/70" />
             {ious.length >= SEARCH_FROM && (
               <div className="relative">
@@ -125,7 +132,7 @@ const IouTracker: React.FC = () => {
               )}
               {view === 'people'
                 ? visiblePeople.map((person) => (
-                    <button key={person.key} type="button" onClick={() => setPersonKey(person.key)} className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-grey-x100">
+                    <button key={person.key} type="button" onClick={() => setPersonKey(person.key)} aria-current={beside?.key === person.key || undefined} className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-grey-x100 ${beside?.key === person.key ? 'bg-grey-x100' : ''}`}>
                       <PersonAvatar name={person.name} />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold">{person.name}</span>
@@ -143,11 +150,21 @@ const IouTracker: React.FC = () => {
                 : visibleIous.map((iou) => <IouRow key={iou._id} iou={iou} onOpen={() => setOpenId(iou._id)} />)}
             </Panel>
           </section>
+
+          {beside && (
+            <Panel className="flex flex-col pb-5 pt-5 lg:sticky lg:top-20 xl:top-8">
+              <h2 className="flex items-center gap-3 px-5 pb-3 text-lg font-bold">
+                <PersonAvatar name={beside.name} />
+                <span className="truncate">{beside.name}</span>
+              </h2>
+              <PersonBody key={beside.key} person={beside} actions={actions} onClose={() => {}} onOpenIou={(iou) => setOpenId(iou._id)} />
+            </Panel>
+          )}
         </div>
       )}
 
       <PersonSheet
-        person={people.find((p) => p.key === personKey) ?? null}
+        person={isMobile ? people.find((p) => p.key === personKey) ?? null : null}
         actions={actions}
         onClose={() => setPersonKey(null)}
         onOpenIou={(iou) => {
