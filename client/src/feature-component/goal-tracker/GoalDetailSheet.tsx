@@ -12,7 +12,7 @@ import { fmtAmount } from '@/utils/money'
 import type { Goal, TaskType } from '@/types/goal'
 import HabitRow from './HabitRow'
 import WeekStrip from './WeekStrip'
-import { dueLine, paceClass, paceLabel, progressLine } from './goalText'
+import { dueLine, forecastLine, paceClass, paceLabel, progressLine } from './goalText'
 
 interface GoalDetailSheetProps {
   goal: Goal | null
@@ -89,6 +89,7 @@ const GoalDetailBody: React.FC<GoalDetailSheetProps & { goal: Goal }> = ({ goal,
   const [isDeleting, setIsDeleting] = useState(false)
 
   const pace = paceLabel(goal)
+  const forecast = forecastLine(goal)
   const isSaving = goal.kind === 'save'
   const entries = showAll ? goal.contributions : goal.contributions.slice(0, RECENT)
 
@@ -117,6 +118,7 @@ const GoalDetailBody: React.FC<GoalDetailSheetProps & { goal: Goal }> = ({ goal,
         </div>
         {goal.progress.basis !== 'none' && <Bar pct={goal.progress.pct} color="var(--accent)" className="mt-2 h-2.5" />}
         <p className="mt-2 text-sm text-muted-foreground">{dueLine(goal, symbol)}</p>
+        {goal.targetDate && forecast && <p className="mt-1 text-sm text-muted-foreground">{forecast}</p>}
 
         {isSaving && (
           <Block title="Money in and out">

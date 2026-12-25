@@ -1,6 +1,7 @@
 import type { Goal } from '@/types/goal'
 import { fmtRound } from '@/utils/money'
 import { relativeDay, shortDate } from '@/utils/dates'
+import { goalForecast } from '@/utils/forecast'
 
 // How a goal's state reads in words, the same on every screen.
 
@@ -25,10 +26,18 @@ export const progressLine = (goal: Goal, symbol: string): string => {
   return 'No steps yet'
 }
 
+/** When a savings goal gets there if the user keeps saving like they have. */
+export const forecastLine = (goal: Goal): string | null => {
+  const forecast = goalForecast(goal)
+  if (!forecast) return null
+  const isLate = goal.targetDate && forecast.date > goal.targetDate.slice(0, 10)
+  return `At this pace you'll get there around ${shortDate(forecast.date)}${isLate ? ', after your deadline' : ''}`
+}
+
 /** When it's due and what that takes. */
 export const dueLine = (goal: Goal, symbol: string): string => {
   if (goal.isCompleted) return goal.completionDate ? `Finished ${shortDate(goal.completionDate)}` : 'Finished'
-  if (!goal.targetDate) return 'No deadline'
+  if (!goal.targetDate) return forecastLine(goal) ?? 'No deadline'
   if (goal.progress.pace === 'overdue') return `Was due ${shortDate(goal.targetDate)}`
   const { monthlyNeeded } = goal.progress
   return monthlyNeeded
