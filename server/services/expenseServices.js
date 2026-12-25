@@ -319,16 +319,30 @@ const detectRecurringCandidate = async (userId, categoryId, amount) => {
 
 // ── Expense CRUD ─────────────────────────────────────────
 
-const addExpense = async (userId, amount, categoryId, note, date) => {
+/** Insert, or hand back the copy an earlier try already saved. */
+const saveOnce = async (insert, findExisting) => {
+    try {
+        return { record: await insert(), isDuplicate: false };
+    } catch (error) {
+        const existing = error.code === 11000 ? await findExisting() : null;
+        if (!existing) throw error;
+        return { record: existing, isDuplicate: true };
+    }
+};
+
+const addExpense = async (userId, amount, categoryId, note, date, clientId) => {
     const category = await expenseRepository.findCategoryById(userId, categoryId);
     if (!category) throw new Error('Category not found');
 
-    const expense = await expenseRepository.insertExpense(userId, amount, categoryId, note, date);
+    const { record: expense, isDuplicate } = await saveOnce(
+        () => expenseRepository.insertExpense(userId, amount, categoryId, note, date, undefined, clientId),
+        () => expenseRepository.findExpenseByClientId(userId, clientId)
+    );
 
     // Suggest "make it automatic?" only for current-dated logs; a failed
     // check must never fail the save itself.
     let recurringSuggestion = false;
-    if (!date) {
+    if (!date && !isDuplicate) {
         try {
             recurringSuggestion = await detectRecurringCandidate(userId, categoryId, amount);
         } catch (error) {
@@ -343,7 +357,8 @@ const addExpense = async (userId, amount, categoryId, note, date) => {
         date: expense.date,
         category: { _id: category._id, name: category.name },
         createdAt: expense.createdAt,
-        recurringSuggestion
+        recurringSuggestion,
+        isDuplicate
     };
 };
 
@@ -372,8 +387,13 @@ const updateExpense = async (userId, expenseId, { amount, note, categoryId, date
 
 // ── Income CRUD ──────────────────────────────────────────
 
-const addIncome = async (userId, amount, source, note, date) => {
-    return expenseRepository.insertIncome(userId, amount, source, note, date ? { createdAt: date } : {});
+const addIncome = async (userId, amount, source, note, date, clientId) => {
+    const extra = { ...(date ? { createdAt: date } : {}), ...(clientId ? { clientId } : {}) };
+    const { record, isDuplicate } = await saveOnce(
+        () => expenseRepository.insertIncome(userId, amount, source, note, extra),
+        () => expenseRepository.findIncomeByClientId(userId, clientId)
+    );
+    return { ...record.toObject(), isDuplicate };
 };
 
 const updateIncome = async (userId, incomeId, { amount, source, note, date }) => {

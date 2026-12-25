@@ -27,6 +27,10 @@ const expenseSchema = new Schema({
     recurringRuleId: {
         type: Schema.Types.ObjectId,
         ref: 'RecurringRule',
+    },
+    // Made by the client: a retry or a re-pasted bank message is saved once
+    clientId: {
+        type: String
     }
 },
     { timestamps: true }
@@ -52,10 +56,18 @@ const incomeSchema = new Schema({
     recurringRuleId: {
         type: Schema.Types.ObjectId,
         ref: 'RecurringRule',
+    },
+    // Made by the client: a retry or a re-pasted bank message is saved once
+    clientId: {
+        type: String
     }
 },
     { timestamps: true }
 );
+
+const oncePerClientId = { unique: true, partialFilterExpression: { clientId: { $type: 'string' } } };
+expenseSchema.index({ userId: 1, clientId: 1 }, oncePerClientId);
+incomeSchema.index({ userId: 1, clientId: 1 }, oncePerClientId);
 
 const recurringRuleSchema = new Schema({
     userId: {

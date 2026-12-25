@@ -3,12 +3,16 @@ const { Expense, Income, MonthlyBudget, BudgetAllocation, Category, RecurringRul
 
 // ── Expense ──────────────────────────────────────────────
 
-const insertExpense = async (userId, amount, categoryId, note, date, recurringRuleId) => {
+const insertExpense = async (userId, amount, categoryId, note, date, recurringRuleId, clientId) => {
     const data = { userId, amount, categoryId, note };
+    if (clientId) data.clientId = clientId;
     if (date) data.date = date;
     if (recurringRuleId) data.recurringRuleId = recurringRuleId;
     return Expense.create(data);
 };
+
+const findExpenseByClientId = async (userId, clientId) => Expense.findOne({ userId, clientId });
+const findIncomeByClientId = async (userId, clientId) => Income.findOne({ userId, clientId });
 
 const deleteExpenseById = async (userId, expenseId) => {
     return Expense.findOneAndDelete({ userId, _id: expenseId });
@@ -268,6 +272,8 @@ const findOrCreateCategory = async (userId, name) => {
 
 module.exports = {
     insertExpense,
+    findExpenseByClientId,
+    findIncomeByClientId,
     deleteExpenseById,
     updateExpenseById,
     insertIncome,

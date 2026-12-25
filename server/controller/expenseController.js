@@ -13,6 +13,9 @@ const parsePastDate = (value) => {
     return date;
 };
 
+// Only short plain strings, so nothing else can reach the query
+const parseClientId = (value) => (typeof value === 'string' && value.length > 0 && value.length <= 64 ? value : undefined);
+
 
 // ── Expense ──────────────────────────────────────────────
 
@@ -24,6 +27,7 @@ const parsePastDate = (value) => {
 const addExpenseHandler = async (req, res) => {
     try {
         const { amount, categoryId, note, date } = req.body;
+        const clientId = parseClientId(req.body.clientId);
         if (!amount || !categoryId) {
             return res.status(400).json({ msg: 'Please fill in all fields' });
         }
@@ -33,7 +37,7 @@ const addExpenseHandler = async (req, res) => {
 
         const expenseDate = date ? parsePastDate(date) : undefined;
 
-        const result = await expenseService.addExpense(req.user.id, amount, categoryId, note, expenseDate);
+        const result = await expenseService.addExpense(req.user.id, amount, categoryId, note, expenseDate, clientId);
         return res.status(201).json(result);
     } catch (error) {
         return res.status(400).json({ msg: error.message });
@@ -99,7 +103,7 @@ const addIncomeHandler = async (req, res) => {
         }
 
         const result = await expenseService.addIncome(
-            req.user.id, amount, source, note, date ? parsePastDate(date) : undefined
+            req.user.id, amount, source, note, date ? parsePastDate(date) : undefined, parseClientId(req.body.clientId)
         );
         return res.status(201).json(result);
     } catch (error) {
