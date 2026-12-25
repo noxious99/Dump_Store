@@ -5,11 +5,12 @@ import { ChevronDown, Plus, Target } from 'lucide-react'
 import HeroPanel, { HeroStats } from '@/components/app/HeroPanel'
 import LoadError from '@/components/app/LoadError'
 import { EmptyState, PageHeader, Panel, SectionTitle } from '@/components/app/bits'
-import { primaryButton } from '@/components/app/styles'
+import { pageShell, primaryButton } from '@/components/app/styles'
 import AddMoneySheet from '@/feature-component/goal-tracker/AddMoneySheet'
 import GoalCard from '@/feature-component/goal-tracker/GoalCard'
 import GoalDetailSheet from '@/feature-component/goal-tracker/GoalDetailSheet'
 import GoalFormSheet from '@/feature-component/goal-tracker/GoalFormSheet'
+import GoalJars from '@/feature-component/goal-tracker/GoalJars'
 import GoalsSkeleton from '@/feature-component/goal-tracker/GoalsSkeleton'
 import HabitRow from '@/feature-component/goal-tracker/HabitRow'
 import WeekStrip from '@/feature-component/goal-tracker/WeekStrip'
@@ -59,6 +60,9 @@ const GoalsTracker: React.FC = () => {
     ...(bestStreak >= 2 ? [{ label: 'Best streak', value: bestStreak }] : done.length ? [{ label: 'Finished', value: done.length }] : []),
   ]
 
+  const jars = active.length > 0 && <GoalJars goals={active} onOpen={setOpenId} />
+  const goalGrid = `grid gap-3 sm:grid-cols-2 lg:gap-4 ${habits.length > 0 ? '' : 'lg:grid-cols-3'}`
+
   const create = () => dispatch(openAdd('goal'))
   const closeGoal = () => {
     setOpenId(null)
@@ -66,7 +70,7 @@ const GoalsTracker: React.FC = () => {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-4 pb-10 pt-1 lg:space-y-6 lg:px-8 lg:pt-4">
+    <div className={pageShell}>
       <PageHeader title="Goals" />
 
       {isLoading ? (
@@ -81,11 +85,12 @@ const GoalsTracker: React.FC = () => {
           action={<button type="button" onClick={create} className={primaryButton}><Plus className="h-4 w-4" />New goal</button>}
         />
       ) : (
-        <div className="space-y-6 lg:grid lg:grid-cols-[2fr_3fr] lg:items-start lg:gap-8 lg:space-y-0">
-          <div className="space-y-6 lg:sticky lg:top-20">
+        <div className="space-y-6 lg:grid lg:grid-cols-3 lg:items-start lg:gap-x-6 lg:gap-y-7 lg:space-y-0">
+          <div className="lg:col-span-3">
             {savings.length > 0 ? (
               <HeroPanel
                 tone="goals"
+                aside={jars}
                 label="Saved so far"
                 value={`${symbol}${fmtRound(saved)}`}
                 caption={`${symbol}${fmtRound(Math.max(target - saved, 0))} to go across ${savings.length} ${savings.length === 1 ? 'goal' : 'goals'}`}
@@ -95,6 +100,7 @@ const GoalsTracker: React.FC = () => {
             ) : (
               <HeroPanel
                 tone="goals"
+                aside={jars}
                 label={today.length ? 'Habits kept today' : 'Goals in progress'}
                 value={today.length ? `${doneToday} of ${today.length}` : active.length}
               >
@@ -102,6 +108,7 @@ const GoalsTracker: React.FC = () => {
               </HeroPanel>
             )}
 
+          </div>
             {habits.length > 0 && (
               <section>
                 <SectionTitle>Habits</SectionTitle>
@@ -115,13 +122,12 @@ const GoalsTracker: React.FC = () => {
                 </Panel>
               </section>
             )}
-          </div>
 
-          <div className="space-y-6">
+          <div className={`space-y-6 ${habits.length > 0 ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
             {active.length > 0 && (
               <section>
                 <SectionTitle count={active.length}>In progress</SectionTitle>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className={goalGrid}>
                   {active.map((goal) => (
                     <GoalCard
                       key={goal._id}
@@ -149,7 +155,7 @@ const GoalsTracker: React.FC = () => {
                   <ChevronDown className={`h-5 w-5 text-muted-foreground transition-transform ${showDone ? 'rotate-180' : ''}`} />
                 </button>
                 {showDone && (
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className={goalGrid}>
                     {done.map((goal) => (
                       <GoalCard key={goal._id} goal={goal} onOpen={() => setOpenId(goal._id)} onAddMoney={() => {}} onToggleStep={() => {}} />
                     ))}
